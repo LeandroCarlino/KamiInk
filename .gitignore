@@ -1,0 +1,12 @@
+# Godot 4 generated files
+.godot/
+.import/
+build/
+*.translation
+
+# Local launcher tied to local Godot path
+KAMI_INK.exe
+
+# OS files
+.DS_Store
+Thumbs.db

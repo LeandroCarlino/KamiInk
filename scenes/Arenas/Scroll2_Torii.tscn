@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/arenas/Scroll2_Torii.gd" id="1_s2"]
+
+[node name="Scroll2_Torii" type="Node3D"]
+script = ExtResource("1_s2")
