@@ -359,8 +359,12 @@ func _on_scroll_cleared() -> void:
 
 func _on_seal_chosen() -> void:
 	if GameManager.is_endless_mode:
-		GameManager.player_hp = minf(GameManager.player_hp + 25.0, GameManager.player_max_hp)
-		GameManager.update_player_vitals(GameManager.player_hp, GameManager.player_max_hp, GameManager.player_ink)
+		var p := get_tree().get_first_node_in_group("player") as Player
+		if is_instance_valid(p):
+			p.heal(25.0)
+		else:
+			GameManager.player_hp = minf(GameManager.player_hp + 25.0, GameManager.player_max_hp)
+			GameManager.update_player_vitals(GameManager.player_hp, GameManager.player_max_hp, GameManager.player_ink)
 		for child in _world_container.get_children():
 			if child.has_method("resume_next_wave"):
 				child.resume_next_wave()
@@ -377,14 +381,24 @@ func _on_player_died() -> void:
 	_is_victory_state = false
 	_end_title.text = "TINTA CAÍDA"
 	_end_title.add_theme_color_override("font_color", SumiBuilder.CRIMSON)
-	_end_summary.text = "El pergamino te ha consumido en el Pergamino %s.\nYokai purificados: %d  •  Parries: %d  •  Combo máx.: %d" % [
-		GameManager.SCROLL_DATA[GameManager.current_scroll_index]["roman"],
-		GameManager.enemies_slain,
-		GameManager.perfect_parries,
-		GameManager.max_combo
-	]
-	_end_primary_btn.text = "REINTENTAR PERGAMINO"
+	if GameManager.is_endless_mode:
+		_end_summary.text = "Caíste en la Oleada %d del Pergamino Eterno.\nYokai purificados: %d  •  Parries: %d  •  Combo máx.: %d" % [
+			GameManager.endless_wave,
+			GameManager.enemies_slain,
+			GameManager.perfect_parries,
+			GameManager.max_combo
+		]
+		_end_primary_btn.text = "REINTENTAR INFINITO"
+	else:
+		_end_summary.text = "El pergamino te ha consumido en el Pergamino %s.\nYokai purificados: %d  •  Parries: %d  •  Combo máx.: %d" % [
+			GameManager.SCROLL_DATA[GameManager.current_scroll_index]["roman"],
+			GameManager.enemies_slain,
+			GameManager.perfect_parries,
+			GameManager.max_combo
+		]
+		_end_primary_btn.text = "REINTENTAR PERGAMINO"
 	_end_panel.visible = true
+	_end_primary_btn.call_deferred("grab_focus")
 
 
 func _show_victory_screen() -> void:
@@ -401,6 +415,7 @@ func _show_victory_screen() -> void:
 	]
 	_end_primary_btn.text = "NUEVA PARTIDA"
 	_end_panel.visible = true
+	_end_primary_btn.call_deferred("grab_focus")
 
 
 func _on_end_primary_pressed() -> void:

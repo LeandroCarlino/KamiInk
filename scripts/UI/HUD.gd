@@ -615,7 +615,6 @@ func show_seal_selection() -> void:
 
 	_seal_overlay.visible = true
 	if _seal_cards_box.get_child_count() > 0:
-		var first_btn := _seal_cards_box.get_child(0).find_child("*", true, false)
 		for node in _seal_cards_box.get_child(0).get_children():
 			for sub in node.get_children():
 				if sub is Button:
@@ -691,7 +690,10 @@ func _on_combo_changed(count: int, rank_title: String, rank_kanji: String) -> vo
 
 func _on_wave_updated(current_wave: int, total_waves: int, enemies_left: int) -> void:
 	if _wave_label:
-		_wave_label.text = "Oleada %d/%d  •  Yokai: %d" % [current_wave, total_waves, enemies_left]
+		if GameManager.is_endless_mode:
+			_wave_label.text = "Oleada %d (∞)  •  Yokai: %d" % [current_wave, enemies_left]
+		else:
+			_wave_label.text = "Oleada %d/%d  •  Yokai: %d" % [current_wave, total_waves, enemies_left]
 
 
 func _on_dash_cooldown_changed(ready_ratio: float) -> void:

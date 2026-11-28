@@ -402,18 +402,8 @@ func _check_combat_inputs() -> void:
 		_is_charging_slash = true
 		_attack_hold_time = 0.0
 		_charge_ready_notified = false
-	elif _is_charging_slash and Input.is_action_pressed("attack"):
-		_attack_hold_time += get_physics_process_delta_time()
-		if _attack_hold_time >= 0.36 and not _charge_ready_notified:
-			_charge_ready_notified = true
-			_flash_body(SumiBuilder.CRIMSON, 0.14)
-			AudioManager.play_sfx("sheathe_click", 0.04, -2.0)
-	elif _is_charging_slash and Input.is_action_just_released("attack"):
-		_is_charging_slash = false
-		if _attack_hold_time >= 0.36:
-			_start_attack(State.ATTACK_3, false, true)
-		else:
-			_start_attack(State.ATTACK_1)
+		_start_attack(State.ATTACK_1)
+		return
 
 
 func _start_attack(attack_state: State, from_dash: bool = false, is_charged: bool = false) -> void:
@@ -479,14 +469,38 @@ func _process_attack(delta: float) -> void:
 	move_and_slide()
 	global_position.y = 0.0
 
-	if Input.is_action_just_pressed("dash") and _dash_cooldown <= 0.0:
+	if Input.is_action_just_pressed("execute"):
+		var exec_target := _find_executable_enemy()
+		if exec_target:
+			_is_charging_slash = false
+			_perform_execution(exec_target)
+			return
+	if Input.is_action_just_pressed("dash") and _dash_charges > 0:
+		_is_charging_slash = false
 		_enter_dash()
 		return
 	if Input.is_action_just_pressed("parry") and _parry_cooldown <= 0.0:
+		_is_charging_slash = false
 		_enter_parry()
 		return
+
+	if _is_charging_slash and Input.is_action_pressed("attack"):
+		_attack_hold_time += delta
+		if _attack_hold_time >= 0.34 and not _charge_ready_notified:
+			_charge_ready_notified = true
+			_flash_body(SumiBuilder.CRIMSON, 0.14)
+			AudioManager.play_sfx("sheathe_click", 0.04, -2.0)
+	elif _is_charging_slash and Input.is_action_just_released("attack"):
+		_is_charging_slash = false
+		if _charge_ready_notified:
+			_start_attack(State.ATTACK_3, false, true)
+			return
+
 	if Input.is_action_just_pressed("attack") and state != State.ATTACK_3:
 		_buffered_attack = true
+		_is_charging_slash = true
+		_attack_hold_time = 0.0
+		_charge_ready_notified = false
 
 	var t := 1.0 - clampf(_state_timer / 0.28, 0.0, 1.0)
 	if _torso_pivot and _weapon_pivot:
@@ -697,6 +711,7 @@ func _perform_execution(target: EnemyBase) -> void:
 	_gain_ink(25.0)
 
 	var exec_dmg := 150.0 if target is InkShogunBoss else 999.0
+	target.clear_stun()
 	target.take_damage(exec_dmg, _facing * 10.0, true)
 
 

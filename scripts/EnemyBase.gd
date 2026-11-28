@@ -199,6 +199,15 @@ func is_executable() -> bool:
 	return is_stunned and not is_dead
 
 
+func clear_stun() -> void:
+	is_stunned = false
+	_stun_timer = 0.0
+	if _stun_halo:
+		_stun_halo.visible = false
+	if _execute_prompt:
+		_execute_prompt.visible = false
+
+
 func add_posture_damage(amount: float) -> void:
 	if is_dead or is_stunned:
 		return
