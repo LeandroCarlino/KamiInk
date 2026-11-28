@@ -55,6 +55,11 @@ func _build_arena_geometry() -> void:
 	sun.position = Vector3(-22.0, 14.0, -55.0)
 	add_child(sun)
 
+	for rx in [-7.5, 0.0, 7.5]:
+		var ray := SumiBuilder.create_god_ray(18.0, 4.2, -24.0)
+		ray.position = Vector3(rx, 8.5, -10.5)
+		add_child(ray)
+
 
 func _configure_waves() -> void:
 	_waves = [

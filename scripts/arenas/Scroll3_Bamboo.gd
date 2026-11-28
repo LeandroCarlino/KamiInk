@@ -43,6 +43,11 @@ func _build_arena_geometry() -> void:
 		rock.position = rp
 		add_child(rock)
 
+	for ray_pos in [Vector3(-6.0, 8.0, -6.0), Vector3(5.5, 8.0, -3.5), Vector3(0.0, 8.0, 4.0)]:
+		var ray := SumiBuilder.create_god_ray(17.0, 3.6, -20.0)
+		ray.position = ray_pos
+		add_child(ray)
+
 
 func _configure_waves() -> void:
 	_waves = [

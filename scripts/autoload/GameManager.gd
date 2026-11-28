@@ -76,11 +76,38 @@ const SEALS: Dictionary = {
 		"name": "Tinta Inagotable",
 		"kanji": "墨",
 		"description": "Tus ataques cargan la barra de Corte del Envaine (Iaijutsu) un 40% más rápido."
+	},
+	"sakura_wind": {
+		"id": "sakura_wind",
+		"name": "Viento de Sakura",
+		"kanji": "桜",
+		"description": "Tus golpes lanzan pétalos carmesí cortantes que hieren a enemigos a media distancia."
+	},
+	"double_step": {
+		"id": "double_step",
+		"name": "Doble Paso",
+		"kanji": "迅",
+		"description": "Obtienes 2 cargas de Paso de Tinta (Dash) para encadenar esquives y ataques."
+	},
+	"blood_pact": {
+		"id": "blood_pact",
+		"name": "Pacto Carmesí",
+		"kanji": "血",
+		"description": "Infliges +45% de daño cuando tu vida está por debajo del 45%."
+	},
+	"iron_posture": {
+		"id": "iron_posture",
+		"name": "Quebrantador",
+		"kanji": "破",
+		"description": "Infliges +50% de daño de postura y las Ejecuciones [E] restauran más vida."
 	}
 }
 
 # Run state
 var is_in_run: bool = false
+var is_endless_mode: bool = false
+var difficulty: String = "ronin" # "ronin" or "kensei"
+var endless_wave: int = 0
 var current_scroll_index: int = 0
 var active_seals: Array[String] = []
 var run_time: float = 0.0
@@ -104,7 +131,12 @@ var high_quality: bool = true
 var best_time: float = 0.0
 var best_parries: int = 0
 var best_combo: int = 0
+var best_endless_wave: int = 0
 var victories: int = 0
+
+# Tactical AI attack token pool
+var _active_attack_tokens: Array[int] = []
+const MAX_ATTACK_TOKENS := 2
 
 # Time-scale management
 var _iaijutsu_active: bool = false
@@ -127,10 +159,13 @@ func _process(delta: float) -> void:
 				reset_combo()
 
 
-func reset_run() -> void:
+func reset_run(endless: bool = false) -> void:
 	is_in_run = true
+	is_endless_mode = endless
+	endless_wave = 0
 	current_scroll_index = 0
 	active_seals.clear()
+	_active_attack_tokens.clear()
 	run_time = 0.0
 	perfect_parries = 0
 	enemies_slain = 0
@@ -149,9 +184,42 @@ func reset_run() -> void:
 
 func end_run() -> void:
 	is_in_run = false
+	is_endless_mode = false
 	_boss_phase2 = false
+	_active_attack_tokens.clear()
 	set_combat_intensity(0)
 	reset_time_scale()
+
+
+func request_attack_token(enemy_id: int) -> bool:
+	if enemy_id in _active_attack_tokens:
+		return true
+	if _active_attack_tokens.size() < MAX_ATTACK_TOKENS:
+		_active_attack_tokens.append(enemy_id)
+		return true
+	return false
+
+
+func release_attack_token(enemy_id: int) -> void:
+	_active_attack_tokens.erase(enemy_id)
+
+
+func get_player_damage_taken_mult() -> float:
+	return 2.0 if difficulty == "kensei" else 1.0
+
+
+func get_player_damage_dealt_mult() -> float:
+	var mult := 1.6 if difficulty == "kensei" else 1.0
+	if has_seal("blood_pact") and player_hp <= player_max_hp * 0.45:
+		mult *= 1.45
+	return mult
+
+
+func record_endless_wave(wave_num: int) -> void:
+	endless_wave = wave_num
+	if wave_num > best_endless_wave:
+		best_endless_wave = wave_num
+		save_data()
 
 
 func has_seal(seal_id: String) -> bool:
@@ -302,6 +370,8 @@ func save_data() -> void:
 		"best_time": best_time,
 		"best_parries": best_parries,
 		"best_combo": best_combo,
+		"best_endless_wave": best_endless_wave,
+		"difficulty": difficulty,
 		"victories": victories
 	}
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -330,6 +400,8 @@ func load_data() -> void:
 	best_time = float(d.get("best_time", 0.0))
 	best_parries = int(d.get("best_parries", 0))
 	best_combo = int(d.get("best_combo", 0))
+	best_endless_wave = int(d.get("best_endless_wave", 0))
+	difficulty = str(d.get("difficulty", "ronin"))
 	victories = int(d.get("victories", 0))
 
 

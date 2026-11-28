@@ -2,7 +2,8 @@ shader_type canvas_item;
 
 uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
 uniform float grain_strength : hint_range(0.0, 0.15) = 0.035;
-uniform float vignette_strength : hint_range(0.0, 1.0) = 0.32;
+uniform float vignette_strength : hint_range(0.0, 1.0) = 0.30;
+uniform float bloom_strength : hint_range(0.0, 1.0) = 0.32;
 uniform float low_hp_pulse : hint_range(0.0, 1.0) = 0.0;
 uniform float iaijutsu_amount : hint_range(0.0, 1.0) = 0.0;
 uniform float invert_flash : hint_range(0.0, 1.0) = 0.0;
@@ -13,10 +14,28 @@ float hash21(vec2 p) {
 	return fract(p.x * p.y);
 }
 
+vec3 crimson_sample(vec2 uv) {
+	vec3 s = texture(screen_texture, uv).rgb;
+	float redness = clamp((s.r - max(s.g, s.b)) * 1.9, 0.0, 1.0);
+	float bright = smoothstep(0.55, 0.85, s.r);
+	return s * redness * bright;
+}
+
 void fragment() {
 	vec2 uv = SCREEN_UV;
 	vec4 src = texture(screen_texture, uv);
 	vec3 col = src.rgb;
+
+	// Lightweight 5-tap selective crimson bloom (WebGL2 friendly)
+	if (bloom_strength > 0.005) {
+		vec2 px = vec2(0.0032, 0.0055);
+		vec3 glow = crimson_sample(uv + vec2(px.x, 0.0))
+			+ crimson_sample(uv - vec2(px.x, 0.0))
+			+ crimson_sample(uv + vec2(0.0, px.y))
+			+ crimson_sample(uv - vec2(0.0, px.y))
+			+ crimson_sample(uv);
+		col += (glow * 0.2) * bloom_strength;
+	}
 
 	// Subtle rice paper texture
 	float fiber_h = hash21(floor(uv * vec2(420.0, 180.0)));
@@ -27,7 +46,6 @@ void fragment() {
 	// Dramatic Iaijutsu high-contrast Sumi-e / brief invert flash
 	if (iaijutsu_amount > 0.001) {
 		float lum = dot(col, vec3(0.299, 0.587, 0.114));
-		// Keep crimson vivid while forcing everything else to stark ink & paper
 		float redness = clamp((col.r - max(col.g, col.b)) * 2.2, 0.0, 1.0);
 		float stark = smoothstep(0.32, 0.62, lum);
 		vec3 mono = mix(vec3(0.055, 0.055, 0.065), vec3(0.95, 0.93, 0.89), stark);

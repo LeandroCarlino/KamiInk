@@ -4,12 +4,14 @@ extends CharacterBody3D
 signal died(enemy: EnemyBase)
 
 @export var max_hp: float = 65.0
+@export var max_posture: float = 60.0
 @export var move_speed: float = 4.5
 @export var body_radius: float = 0.48
 @export var orb_drop_chance: float = 0.35
 @export var show_overhead_hp: bool = true
 
 var hp: float = 65.0
+var posture: float = 0.0
 var is_stunned: bool = false
 var is_dead: bool = false
 var _stun_timer: float = 0.0
@@ -24,6 +26,7 @@ var _stun_halo: MeshInstance3D
 var _iaijutsu_mark: Node3D
 var _hp_bar_root: Node3D
 var _hp_fill_mesh: MeshInstance3D
+var _execute_prompt: Label3D
 var _player_ref: Player
 
 
@@ -110,6 +113,19 @@ func _build_indicators() -> void:
 		_hp_fill_mesh = SumiBuilder.make_mesh(fill_q, fill_m, Vector3(0.0, 0.0, 0.01))
 		_hp_bar_root.add_child(_hp_fill_mesh)
 
+	_execute_prompt = Label3D.new()
+	_execute_prompt.text = "[E] 斬"
+	_execute_prompt.font_size = 38
+	_execute_prompt.pixel_size = 0.012
+	_execute_prompt.modulate = SumiBuilder.CRIMSON
+	_execute_prompt.outline_modulate = SumiBuilder.INK_BLACK
+	_execute_prompt.outline_size = 10
+	_execute_prompt.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_execute_prompt.no_depth_test = true
+	_execute_prompt.position = Vector3(0.0, 2.75 if body_radius < 0.65 else 3.25, 0.0)
+	_execute_prompt.visible = false
+	add_child(_execute_prompt)
+
 
 func _physics_process(delta: float) -> void:
 	if is_dead:
@@ -136,6 +152,8 @@ func _physics_process(delta: float) -> void:
 		if _stun_timer <= 0.0:
 			is_stunned = false
 			_stun_halo.visible = false
+			if _execute_prompt:
+				_execute_prompt.visible = false
 		return
 
 	if not is_instance_valid(_player_ref):
@@ -166,12 +184,29 @@ func is_parryable_now() -> bool:
 func apply_stun(duration: float) -> void:
 	if is_dead:
 		return
+	GameManager.release_attack_token(get_instance_id())
 	set_telegraph(false, false)
 	is_stunned = true
 	_stun_timer = duration
 	_stun_halo.visible = true
+	if _execute_prompt:
+		_execute_prompt.visible = true
 	FloatingText.spawn(get_parent(), global_position + Vector3(0.0, 2.25, 0.0), "¡ATURDIDO!", SumiBuilder.CRIMSON, 1.05)
 	_on_stunned()
+
+
+func is_executable() -> bool:
+	return is_stunned and not is_dead
+
+
+func add_posture_damage(amount: float) -> void:
+	if is_dead or is_stunned:
+		return
+	var mult := 1.5 if GameManager.has_seal("iron_posture") else 1.0
+	posture += amount * mult
+	if posture >= max_posture:
+		posture = 0.0
+		apply_stun(3.0)
 
 
 func _on_stunned() -> void:
@@ -187,7 +222,7 @@ func take_damage(amount: float, knockback: Vector3 = Vector3.ZERO, heavy: bool =
 	if is_dead:
 		return
 	var was_stunned := is_stunned
-	var final_dmg := amount * (2.0 if was_stunned else 1.0)
+	var final_dmg := amount * (2.0 if was_stunned else 1.0) * GameManager.get_player_damage_dealt_mult()
 	hp -= final_dmg
 	_knockback_vel = knockback * (0.45 if body_radius > 0.7 else 1.0)
 
@@ -220,6 +255,7 @@ func _on_damaged(_dmg: float) -> void:
 
 func _die() -> void:
 	is_dead = true
+	GameManager.release_attack_token(get_instance_id())
 	set_telegraph(false, false)
 	GameManager.register_kill()
 	SumiBuilder.spawn_ink_burst(get_parent(), global_position + Vector3(0.0, 0.9, 0.0), 22, true)

@@ -16,6 +16,7 @@ var _wind_player: AudioStreamPlayer
 var _koto_player: AudioStreamPlayer
 var _taiko_loop_player: AudioStreamPlayer
 var _flute_player: AudioStreamPlayer
+var _voice_player: AudioStreamPlayer
 var _koto_timer: float = 1.6
 var _flute_timer: float = 3.2
 var _intensity: int = 0
@@ -76,6 +77,10 @@ func _setup_players() -> void:
 	_flute_player.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(_flute_player)
 
+	_voice_player = AudioStreamPlayer.new()
+	_voice_player.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_voice_player)
+
 
 func start_ambient_music() -> void:
 	if _music_enabled:
@@ -126,6 +131,8 @@ func _update_volumes() -> void:
 		_koto_player.volume_db = mus_db - 4.0
 	if _flute_player:
 		_flute_player.volume_db = mus_db - 6.0
+	if _voice_player:
+		_voice_player.volume_db = sfx_db
 	_update_taiko_layer_volume()
 
 
@@ -176,6 +183,10 @@ func _synthesize_all_audio() -> void:
 	_sfx_streams["shockwave"] = _synth_shockwave()
 	_sfx_streams["orb_pickup"] = _synth_orb_pickup()
 	_sfx_streams["scroll_clear"] = _synth_scroll_clear()
+	_sfx_streams["step_wood"] = _synth_footstep(140.0, 0.08)
+	_sfx_streams["step_stone"] = _synth_footstep(480.0, 0.06)
+	_sfx_streams["step_leaves"] = _synth_footstep(1900.0, 0.09)
+	_sfx_streams["execute_kill"] = _synth_execute_kill()
 
 	_wind_stream = _synth_wind_loop(4.0)
 	_taiko_loop_stream = _synth_taiko_groove_loop()
@@ -397,6 +408,47 @@ func _synth_scroll_clear() -> AudioStreamWAV:
 		var bell := (sin(TAU * 440.0 * t) * 0.45 + sin(TAU * 659.25 * t) * 0.30 + sin(TAU * 880.0 * t) * 0.25) * exp(-t * 2.4)
 		var drum := sin(TAU * (56.0 + 75.0 * exp(-t * 14.0)) * t) * exp(-t * 3.8) * 0.55
 		buf[i] = tanh((bell + drum) * 1.15) * 0.78
+	return _make_wav(buf)
+
+
+func play_haiku_voice(scroll_idx: int) -> void:
+	if GameManager.muted or GameManager.sfx_volume <= 0.001 or not _voice_player:
+		return
+	var path := "res://assets/audio/haiku_%d.wav" % scroll_idx
+	if ResourceLoader.exists(path):
+		var st := load(path) as AudioStream
+		if st:
+			_voice_player.stream = st
+			_voice_player.play()
+
+
+func _synth_footstep(center_freq: float, dur: float) -> AudioStreamWAV:
+	var count := int(SAMPLE_RATE * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+	var lp := 0.0
+	var alpha := clampf(center_freq / float(SAMPLE_RATE) * 2.5, 0.04, 0.78)
+	for i in range(count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var env := exp(-t * 42.0)
+		var w := _rng.randf_range(-1.0, 1.0)
+		lp += (w - lp) * alpha
+		var thud := sin(TAU * minf(center_freq, 180.0) * t) * exp(-t * 50.0) * 0.45
+		buf[i] = clampf((lp * 0.65 + thud) * env * 0.55, -1.0, 1.0)
+	return _make_wav(buf)
+
+
+func _synth_execute_kill() -> AudioStreamWAV:
+	var dur := 0.55
+	var count := int(SAMPLE_RATE * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+	for i in range(count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var bass := sin(TAU * (52.0 + 160.0 * exp(-t * 18.0)) * t) * exp(-t * 4.5)
+		var steel := sin(TAU * 2240.0 * t) * exp(-t * 12.0) * 0.35
+		var slash := _rng.randf_range(-1.0, 1.0) * exp(-t * 18.0) * 0.45
+		buf[i] = tanh((bass + steel + slash) * 1.2) * 0.85
 	return _make_wav(buf)
 
 

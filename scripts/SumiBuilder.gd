@@ -132,6 +132,23 @@ static func create_contact_shadow(radius: float = 0.85) -> MeshInstance3D:
 	return mi
 
 
+static func create_god_ray(height: float = 16.0, width: float = 3.8, angle_z: float = -22.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(width, height)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.albedo_color = Color(0.98, 0.95, 0.88, 0.11)
+	quad.material = mat
+	mi.mesh = quad
+	mi.rotation_degrees.z = angle_z
+	return mi
+
+
 static func build_torii_gate(scale_factor: float = 1.0, crimson_accent: bool = false) -> Node3D:
 	var root := Node3D.new()
 	var pillar_mat := create_sumi_material(INK_DARK, INK_BLACK, 0.30, 0.10, false, 0.0, true, 0.03)

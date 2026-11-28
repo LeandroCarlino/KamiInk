@@ -6,6 +6,7 @@ build/
 
 # Local launcher tied to local Godot path
 KAMI_INK.exe
+tools/blender/__pycache__/
 
 # OS files
 .DS_Store

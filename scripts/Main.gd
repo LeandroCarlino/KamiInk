@@ -171,15 +171,33 @@ func _build_menu_ui() -> void:
 
 	var play_btn := Button.new()
 	play_btn.name = "PlayButton"
-	play_btn.text = "DESENVAINAR (JUGAR)"
-	play_btn.custom_minimum_size = Vector2(280, 52)
+	play_btn.text = "DESENVAINAR (HISTORIA)"
+	play_btn.custom_minimum_size = Vector2(300, 50)
 	_style_menu_button(play_btn, true)
-	play_btn.pressed.connect(_start_new_run)
+	play_btn.pressed.connect(func(): _start_new_run(false))
 	left_v.add_child(play_btn)
+
+	var endless_btn := Button.new()
+	endless_btn.text = "PERGAMINO ETERNO (INFINITO)"
+	endless_btn.custom_minimum_size = Vector2(300, 44)
+	_style_menu_button(endless_btn, false)
+	endless_btn.pressed.connect(func(): _start_new_run(true))
+	left_v.add_child(endless_btn)
+
+	var diff_btn := Button.new()
+	diff_btn.name = "DiffButton"
+	diff_btn.custom_minimum_size = Vector2(300, 40)
+	_style_menu_button(diff_btn, false)
+	diff_btn.pressed.connect(func():
+		GameManager.difficulty = "kensei" if GameManager.difficulty == "ronin" else "ronin"
+		GameManager.save_data()
+		_refresh_diff_button()
+	)
+	left_v.add_child(diff_btn)
 
 	var opts_btn := Button.new()
 	opts_btn.text = "OPCIONES"
-	opts_btn.custom_minimum_size = Vector2(280, 44)
+	opts_btn.custom_minimum_size = Vector2(300, 40)
 	_style_menu_button(opts_btn, false)
 	opts_btn.pressed.connect(func(): _hud.toggle_pause(true))
 	left_v.add_child(opts_btn)
@@ -261,28 +279,56 @@ func _show_title_menu() -> void:
 	_end_panel.visible = false
 	_hud.set_gameplay_visible(false)
 
-	if GameManager.victories > 0:
-		_best_stats_label.text = "Victorias: %d  •  Mejor tiempo: %s  •  Parries: %d  •  Combo máx.: %d" % [
+	if GameManager.victories > 0 or GameManager.best_endless_wave > 0:
+		_best_stats_label.text = "Victorias: %d  •  Tiempo: %s  •  Combo: %d  •  Infinito: Oleada %d" % [
 			GameManager.victories,
 			GameManager.format_time(GameManager.best_time),
-			GameManager.best_parries,
-			GameManager.best_combo
+			GameManager.best_combo,
+			GameManager.best_endless_wave
 		]
 	else:
-		_best_stats_label.text = "WASD/Stick: Mover | Clic Izq/X: Atacar | Clic Der/B: Parry | Espacio/A: Dash | Q/Y: Envaine"
+		_best_stats_label.text = "WASD/Stick: Mover | Clic Izq/X: Atacar (Mantén: Rompeguardia) | Der/B: Parry | E: Ejecutar"
+	_refresh_diff_button()
 	var play_btn := _title_panel.find_child("PlayButton", true, false) as Button
 	if play_btn:
 		play_btn.call_deferred("grab_focus")
 
 
-func _start_new_run() -> void:
+func _refresh_diff_button() -> void:
+	var diff_btn := _title_panel.find_child("DiffButton", true, false) as Button
+	if diff_btn:
+		diff_btn.text = "DIFICULTAD: KENSEI (LETAL)" if GameManager.difficulty == "kensei" else "DIFICULTAD: RONIN (NORMAL)"
+
+
+func _start_new_run(endless: bool = false) -> void:
 	AudioManager.play_sfx("sheathe_click", 0.02, 2.0)
-	GameManager.reset_run()
+	GameManager.reset_run(endless)
 	_title_panel.visible = false
 	_end_panel.visible = false
 	_title_backdrop.visible = false
 	_hud.set_gameplay_visible(true)
-	_load_scroll(0)
+	if endless:
+		_load_endless_scroll()
+	else:
+		_load_scroll(0)
+
+
+func _load_endless_scroll() -> void:
+	_hud.play_scroll_transition()
+	_clear_loaded_scroll()
+	GameManager.current_scroll_index = 4
+	var packed := load("res://scenes/Arenas/Scroll5_Endless.tscn") as PackedScene
+	if packed:
+		var arena := packed.instantiate()
+		_world_container.add_child(arena)
+		arena.player_died.connect(_on_player_died)
+		arena.endless_seal_milestone.connect(func(): _hud.show_seal_selection())
+	_hud.show_scroll_haiku({
+		"roman": "∞",
+		"title": "Pergamino Eterno",
+		"haiku_1": "Oleadas sin fin emergen de la tinta oscura;",
+		"haiku_2": "solo el filo incansable permanece."
+	})
 
 
 func _load_scroll(index: int) -> void:
@@ -312,6 +358,13 @@ func _on_scroll_cleared() -> void:
 
 
 func _on_seal_chosen() -> void:
+	if GameManager.is_endless_mode:
+		GameManager.player_hp = minf(GameManager.player_hp + 25.0, GameManager.player_max_hp)
+		GameManager.update_player_vitals(GameManager.player_hp, GameManager.player_max_hp, GameManager.player_ink)
+		for child in _world_container.get_children():
+			if child.has_method("resume_next_wave"):
+				child.resume_next_wave()
+		return
 	var next_idx := GameManager.current_scroll_index + 1
 	if next_idx < GameManager.SCROLL_DATA.size():
 		GameManager.player_hp = minf(GameManager.player_hp + 25.0, GameManager.player_max_hp)
@@ -353,7 +406,9 @@ func _show_victory_screen() -> void:
 func _on_end_primary_pressed() -> void:
 	_end_panel.visible = false
 	if _is_victory_state:
-		_start_new_run()
+		_start_new_run(false)
+	elif GameManager.is_endless_mode:
+		_start_new_run(true)
 	else:
 		GameManager.player_hp = GameManager.player_max_hp
 		GameManager.player_ink = 25.0

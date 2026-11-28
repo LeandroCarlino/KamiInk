@@ -532,6 +532,8 @@ func show_scroll_haiku(scroll_info: Dictionary) -> void:
 	_haiku_body.text = "%s\n%s" % [scroll_info["haiku_1"], scroll_info["haiku_2"]]
 	_haiku_panel.visible = true
 	_haiku_panel.modulate.a = 1.0
+	if not GameManager.is_endless_mode:
+		AudioManager.play_haiku_voice(GameManager.current_scroll_index)
 	var tw := create_tween()
 	tw.tween_interval(3.6)
 	tw.tween_property(_haiku_panel, "modulate:a", 0.0, 0.7)
@@ -696,7 +698,7 @@ func _on_dash_cooldown_changed(ready_ratio: float) -> void:
 	if not _dash_label:
 		return
 	if ready_ratio >= 0.99:
-		_dash_label.text = "DASH LISTO"
+		_dash_label.text = "DASH x2 LISTO" if GameManager.has_seal("double_step") else "DASH LISTO"
 		_dash_label.add_theme_color_override("font_color", SumiBuilder.INK_BLACK)
 	else:
 		_dash_label.text = "DASH %d%%" % int(ready_ratio * 100.0)

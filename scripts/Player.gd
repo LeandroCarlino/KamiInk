@@ -51,6 +51,12 @@ var _cam_look_ahead := Vector3.ZERO
 var _fov_punch: float = 0.0
 var _using_gamepad: bool = false
 var _dash_trail_accum: float = 0.0
+var _dash_charges: int = 1
+var _attack_hold_time: float = 0.0
+var _is_charging_slash: bool = false
+var _charge_ready_notified: bool = false
+var _next_attack_charged: bool = false
+var _footstep_timer: float = 0.0
 
 
 func _ready() -> void:
@@ -275,10 +281,17 @@ func _physics_process(delta: float) -> void:
 
 	var real_delta := delta / maxf(Engine.time_scale, 0.05)
 
-	if _dash_cooldown > 0.0:
-		_dash_cooldown = maxf(_dash_cooldown - real_delta, 0.0)
 	var max_dash_cd := 0.48 if GameManager.has_seal("fluid_shadow") else 0.85
-	GameManager.dash_cooldown_changed.emit(1.0 - clampf(_dash_cooldown / max_dash_cd, 0.0, 1.0))
+	var max_charges := 2 if GameManager.has_seal("double_step") else 1
+	if _dash_charges < max_charges:
+		if _dash_cooldown > 0.0:
+			_dash_cooldown = maxf(_dash_cooldown - real_delta, 0.0)
+		if _dash_cooldown <= 0.0:
+			_dash_charges += 1
+			if _dash_charges < max_charges:
+				_dash_cooldown = max_dash_cd
+	var dash_ready_ratio := 1.0 if _dash_charges > 0 else (1.0 - clampf(_dash_cooldown / max_dash_cd, 0.0, 1.0))
+	GameManager.dash_cooldown_changed.emit(dash_ready_ratio)
 	if _parry_cooldown > 0.0:
 		_parry_cooldown = maxf(_parry_cooldown - real_delta, 0.0)
 	if _invuln_timer > 0.0:
@@ -327,6 +340,16 @@ func _process_locomotion(delta: float) -> void:
 	_orient_model_to_facing(delta, 18.0)
 
 	var speed_ratio := clampf(Vector2(velocity.x, velocity.z).length() / MOVE_SPEED, 0.0, 1.0)
+	if speed_ratio > 0.15:
+		_footstep_timer -= delta
+		if _footstep_timer <= 0.0:
+			_footstep_timer = 0.27
+			var s_idx := GameManager.current_scroll_index
+			var step_sfx := "step_wood" if s_idx == 0 else ("step_leaves" if s_idx == 2 else "step_stone")
+			AudioManager.play_sfx(step_sfx, 0.10, -7.0)
+	else:
+		_footstep_timer = 0.05
+
 	if _anim_player:
 		if speed_ratio > 0.08:
 			_play_anim("Run", 0.08, lerpf(0.9, 1.25, speed_ratio))
@@ -358,21 +381,44 @@ func _process_locomotion(delta: float) -> void:
 
 
 func _check_combat_inputs() -> void:
+	if Input.is_action_just_pressed("execute"):
+		var exec_target := _find_executable_enemy()
+		if exec_target:
+			_perform_execution(exec_target)
+			return
 	if Input.is_action_just_pressed("ultimate") and ink >= max_ink:
+		_is_charging_slash = false
 		_enter_ultimate()
 		return
-	if Input.is_action_just_pressed("dash") and _dash_cooldown <= 0.0:
+	if Input.is_action_just_pressed("dash") and _dash_charges > 0:
+		_is_charging_slash = false
 		_enter_dash()
 		return
 	if Input.is_action_just_pressed("parry") and _parry_cooldown <= 0.0:
+		_is_charging_slash = false
 		_enter_parry()
 		return
 	if Input.is_action_just_pressed("attack"):
-		_start_attack(State.ATTACK_1)
+		_is_charging_slash = true
+		_attack_hold_time = 0.0
+		_charge_ready_notified = false
+	elif _is_charging_slash and Input.is_action_pressed("attack"):
+		_attack_hold_time += get_physics_process_delta_time()
+		if _attack_hold_time >= 0.36 and not _charge_ready_notified:
+			_charge_ready_notified = true
+			_flash_body(SumiBuilder.CRIMSON, 0.14)
+			AudioManager.play_sfx("sheathe_click", 0.04, -2.0)
+	elif _is_charging_slash and Input.is_action_just_released("attack"):
+		_is_charging_slash = false
+		if _attack_hold_time >= 0.36:
+			_start_attack(State.ATTACK_3, false, true)
+		else:
+			_start_attack(State.ATTACK_1)
 
 
-func _start_attack(attack_state: State, from_dash: bool = false) -> void:
+func _start_attack(attack_state: State, from_dash: bool = false, is_charged: bool = false) -> void:
 	state = attack_state
+	_next_attack_charged = is_charged
 	_buffered_attack = false
 	_attack_hit_applied = false
 	_hit_enemies_this_swing.clear()
@@ -476,13 +522,19 @@ func _process_attack(delta: float) -> void:
 
 
 func _perform_melee_hitcheck() -> void:
-	var reach := 3.2 if state != State.ATTACK_3 else 4.6
+	var reach := 3.2 if state != State.ATTACK_3 else (5.0 if _next_attack_charged else 4.6)
 	var min_dot := -0.15 if state == State.ATTACK_2 else 0.15
 	var base_dmg := 22.0
+	var posture_dmg := 18.0
 	if state == State.ATTACK_2:
 		base_dmg = 28.0
+		posture_dmg = 24.0
 	elif state == State.ATTACK_3:
-		base_dmg = 45.0
+		base_dmg = 65.0 if _next_attack_charged else 45.0
+		posture_dmg = 75.0 if _next_attack_charged else 42.0
+
+	if GameManager.has_seal("sakura_wind"):
+		_fire_sakura_petals()
 
 	var hit_any := false
 	for enemy in get_tree().get_nodes_in_group("enemies"):
@@ -499,8 +551,10 @@ func _perform_melee_hitcheck() -> void:
 			continue
 		_hit_enemies_this_swing.append(enemy.get_instance_id())
 		if enemy.has_method("take_damage"):
-			var kb_force := 6.5 if state != State.ATTACK_3 else 11.5
+			var kb_force := 6.5 if state != State.ATTACK_3 else 12.5
 			var kb_dir := to_enemy.normalized() if dist > 0.05 else _facing
+			if enemy.has_method("add_posture_damage"):
+				enemy.add_posture_damage(posture_dmg)
 			enemy.take_damage(base_dmg, kb_dir * kb_force, state == State.ATTACK_3)
 			hit_any = true
 			_gain_ink(12.0 if state != State.ATTACK_3 else 18.0)
@@ -597,11 +651,62 @@ func _on_perfect_parry_triggered() -> void:
 		get_parent().add_child(ring)
 
 
+func _fire_sakura_petals() -> void:
+	for side: float in [-0.20, 0.20]:
+		var petal := InkProjectile.new()
+		petal.setup(global_position + Vector3(0.0, 0.95, 0.0), _facing.rotated(Vector3.UP, side), 18.5, 14.0, true, false, false)
+		get_parent().add_child(petal)
+
+
+func _find_executable_enemy() -> EnemyBase:
+	var best: EnemyBase = null
+	var best_d := 4.4
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if not is_instance_valid(node) or not (node is EnemyBase):
+			continue
+		var eb := node as EnemyBase
+		if eb.is_executable():
+			var d := global_position.distance_to(eb.global_position)
+			if d < best_d:
+				best_d = d
+				best = eb
+	return best
+
+
+func _perform_execution(target: EnemyBase) -> void:
+	var to_t := target.global_position - global_position
+	to_t.y = 0.0
+	if to_t.length_squared() > 0.01:
+		_facing = to_t.normalized()
+	_model_root.rotation.y = atan2(-_facing.x, -_facing.z)
+	global_position = target.global_position - _facing * 1.45
+	global_position.y = 0.0
+	_clamp_inside_arena()
+
+	_invuln_timer = 0.55
+	_fov_punch = 10.0
+	add_trauma(0.65)
+	AudioManager.play_sfx("execute_kill", 0.03, 2.0)
+	GameManager.trigger_hitstop(0.065)
+	GameManager.callout_requested.emit("¡EJECUCIÓN!", SumiBuilder.CRIMSON)
+	SlashTrail.spawn_lunge_pierce(get_parent(), global_position, _facing, 4.0, 0.6)
+	SumiBuilder.spawn_slash_scar(get_parent(), global_position, _facing, 3.6)
+
+	var heal_amt := 25.0 if GameManager.has_seal("iron_posture") else 15.0
+	heal(heal_amt)
+	_gain_ink(25.0)
+
+	var exec_dmg := 150.0 if target is InkShogunBoss else 999.0
+	target.take_damage(exec_dmg, _facing * 10.0, true)
+
+
 func _enter_dash() -> void:
 	state = State.DASH
 	_state_timer = DASH_DURATION
 	_invuln_timer = DASH_DURATION + 0.06
-	_dash_cooldown = 0.48 if GameManager.has_seal("fluid_shadow") else 0.85
+	_dash_charges = maxi(_dash_charges - 1, 0)
+	if _dash_cooldown <= 0.0:
+		_dash_cooldown = 0.48 if GameManager.has_seal("fluid_shadow") else 0.85
 	_dash_trail_accum = 0.0
 
 	var move_dir := _get_move_input_vector()
@@ -744,7 +849,7 @@ func receive_hit(amount: float, attacker_pos: Vector3, parryable: bool, source_n
 	if _invuln_timer > 0.0 or state == State.DASH or state == State.ULTIMATE:
 		return false
 
-	hp = maxf(hp - amount, 0.0)
+	hp = maxf(hp - amount * GameManager.get_player_damage_taken_mult(), 0.0)
 	GameManager.reset_combo()
 	GameManager.update_player_vitals(hp, max_hp, ink)
 	AudioManager.play_sfx("player_hurt", 0.05)

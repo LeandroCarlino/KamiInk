@@ -18,6 +18,7 @@ var _stride_t: float = 0.0
 
 func _ready() -> void:
 	max_hp = 650.0
+	max_posture = 140.0
 	move_speed = 5.2
 	body_radius = 0.72
 	show_overhead_hp = false
