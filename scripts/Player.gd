@@ -35,6 +35,8 @@ var _scarf_time: float = 0.0
 var _stride_time: float = 0.0
 
 var _model_root: Node3D
+var _anim_player: AnimationPlayer
+var _current_anim: String = ""
 var _torso_pivot: Node3D
 var _left_leg: Node3D
 var _right_leg: Node3D
@@ -46,6 +48,8 @@ var _parry_glint: Node3D
 var _camera: Camera3D
 var _cam_base_offset := Vector3(0.0, 12.2, 10.6)
 var _cam_look_ahead := Vector3.ZERO
+var _fov_punch: float = 0.0
+var _using_gamepad: bool = false
 var _dash_trail_accum: float = 0.0
 
 
@@ -194,24 +198,65 @@ func _build_kuro_model() -> void:
 	_body_mat = SumiBuilder.create_sumi_material(SumiBuilder.INK_DARK, SumiBuilder.INK_BLACK, 0.30, 0.08, true, 0.0, true, 0.026)
 	var black_mat := SumiBuilder.create_sumi_material(SumiBuilder.INK_BLACK, SumiBuilder.INK_BLACK, 0.25, 0.06, false, 0.0, true, 0.024)
 	var crimson_mat := SumiBuilder.create_unlit_crimson_material(false, true)
+	var blade_mat := SumiBuilder.create_sumi_material(SumiBuilder.PAPER, SumiBuilder.INK_CHARCOAL, 0.42, 0.02, false, 0.42, true, 0.012)
 
-	var rig := build_kuro_visual_rig(_body_mat, black_mat, crimson_mat)
-	_model_root = rig["root"]
-	_torso_pivot = rig["torso"]
-	_left_leg = rig["left_leg"]
-	_right_leg = rig["right_leg"]
-	_left_arm = rig["left_arm"]
-	_weapon_pivot = rig["weapon_pivot"]
-	_scarf_segments = rig["scarf"]
-	add_child(_model_root)
+	var kuro_glb := load("res://assets/models/kuro.glb") as PackedScene
+	if kuro_glb:
+		_model_root = Node3D.new()
+		_model_root.add_child(SumiBuilder.create_contact_shadow(0.75))
+		var mesh_scene := kuro_glb.instantiate() as Node3D
+		_model_root.add_child(mesh_scene)
+		_anim_player = SumiBuilder.apply_sumi_to_glb_scene(mesh_scene, {
+			"Kuro_InkDark": _body_mat,
+			"Kuro_InkBlack": black_mat,
+			"Kuro_Crimson": crimson_mat,
+			"Kuro_Blade": blade_mat
+		})
+		if _anim_player:
+			for loop_name in ["Idle", "Run", "Dash", "Ultimate"]:
+				if _anim_player.has_animation(loop_name):
+					_anim_player.get_animation(loop_name).loop_mode = Animation.LOOP_LINEAR
+		add_child(_model_root)
+		_parry_glint = Node3D.new()
+		_parry_glint.position = Vector3(0.0, 1.15, -0.62)
+		_parry_glint.visible = false
+		_parry_glint.add_child(SumiBuilder.make_box(Vector3(1.15, 0.07, 0.07), crimson_mat))
+		_parry_glint.add_child(SumiBuilder.make_box(Vector3(0.07, 0.65, 0.07), crimson_mat))
+		_model_root.add_child(_parry_glint)
+		_play_anim("Idle", 0.0)
+	else:
+		var rig := build_kuro_visual_rig(_body_mat, black_mat, crimson_mat)
+		_model_root = rig["root"]
+		_torso_pivot = rig["torso"]
+		_left_leg = rig["left_leg"]
+		_right_leg = rig["right_leg"]
+		_left_arm = rig["left_arm"]
+		_weapon_pivot = rig["weapon_pivot"]
+		_scarf_segments = rig["scarf"]
+		add_child(_model_root)
+		_parry_glint = Node3D.new()
+		_parry_glint.position = Vector3(0.0, 0.48, -0.58)
+		_parry_glint.visible = false
+		_parry_glint.add_child(SumiBuilder.make_box(Vector3(1.15, 0.07, 0.07), crimson_mat))
+		_parry_glint.add_child(SumiBuilder.make_box(Vector3(0.07, 0.65, 0.07), crimson_mat))
+		_torso_pivot.add_child(_parry_glint)
 
-	# Parry crimson guard star glint
-	_parry_glint = Node3D.new()
-	_parry_glint.position = Vector3(0.0, 0.48, -0.58)
-	_parry_glint.visible = false
-	_parry_glint.add_child(SumiBuilder.make_box(Vector3(1.15, 0.07, 0.07), crimson_mat))
-	_parry_glint.add_child(SumiBuilder.make_box(Vector3(0.07, 0.65, 0.07), crimson_mat))
-	_torso_pivot.add_child(_parry_glint)
+
+func _play_anim(anim_name: String, blend: float = 0.08, speed: float = 1.0) -> void:
+	if not _anim_player or not _anim_player.has_animation(anim_name):
+		return
+	if _current_anim == anim_name and _anim_player.is_playing():
+		_anim_player.speed_scale = speed
+		return
+	_current_anim = anim_name
+	_anim_player.play(anim_name, blend, speed)
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf((event as InputEventJoypadMotion).axis_value) > 0.25):
+		_using_gamepad = true
+	elif event is InputEventMouseMotion or event is InputEventMouseButton:
+		_using_gamepad = false
 
 
 func _setup_camera() -> void:
@@ -232,6 +277,8 @@ func _physics_process(delta: float) -> void:
 
 	if _dash_cooldown > 0.0:
 		_dash_cooldown = maxf(_dash_cooldown - real_delta, 0.0)
+	var max_dash_cd := 0.48 if GameManager.has_seal("fluid_shadow") else 0.85
+	GameManager.dash_cooldown_changed.emit(1.0 - clampf(_dash_cooldown / max_dash_cd, 0.0, 1.0))
 	if _parry_cooldown > 0.0:
 		_parry_cooldown = maxf(_parry_cooldown - real_delta, 0.0)
 	if _invuln_timer > 0.0:
@@ -280,28 +327,34 @@ func _process_locomotion(delta: float) -> void:
 	_orient_model_to_facing(delta, 18.0)
 
 	var speed_ratio := clampf(Vector2(velocity.x, velocity.z).length() / MOVE_SPEED, 0.0, 1.0)
-	if speed_ratio > 0.08:
-		_stride_time += delta * 12.5
-		var swing := sin(_stride_time) * 34.0 * speed_ratio
-		_left_leg.rotation_degrees.x = swing
-		_right_leg.rotation_degrees.x = -swing
-		_left_arm.rotation_degrees.x = -swing * 0.65
-		_torso_pivot.position.y = 0.72 + absf(cos(_stride_time)) * 0.06 * speed_ratio
-		_torso_pivot.rotation_degrees.x = lerpf(_torso_pivot.rotation_degrees.x, -12.0 * speed_ratio, 12.0 * delta)
-	else:
-		_stride_time += delta * 2.4
-		_left_leg.rotation_degrees.x = lerpf(_left_leg.rotation_degrees.x, 0.0, 12.0 * delta)
-		_right_leg.rotation_degrees.x = lerpf(_right_leg.rotation_degrees.x, 0.0, 12.0 * delta)
-		_left_arm.rotation_degrees.x = lerpf(_left_arm.rotation_degrees.x, 6.0, 10.0 * delta)
-		_torso_pivot.position.y = 0.72 + sin(_stride_time) * 0.018
-		_torso_pivot.rotation_degrees.x = lerpf(_torso_pivot.rotation_degrees.x, -3.0, 10.0 * delta)
+	if _anim_player:
+		if speed_ratio > 0.08:
+			_play_anim("Run", 0.08, lerpf(0.9, 1.25, speed_ratio))
+		else:
+			_play_anim("Idle", 0.12, 1.0)
+	elif _torso_pivot:
+		if speed_ratio > 0.08:
+			_stride_time += delta * 12.5
+			var swing := sin(_stride_time) * 34.0 * speed_ratio
+			_left_leg.rotation_degrees.x = swing
+			_right_leg.rotation_degrees.x = -swing
+			_left_arm.rotation_degrees.x = -swing * 0.65
+			_torso_pivot.position.y = 0.72 + absf(cos(_stride_time)) * 0.06 * speed_ratio
+			_torso_pivot.rotation_degrees.x = lerpf(_torso_pivot.rotation_degrees.x, -12.0 * speed_ratio, 12.0 * delta)
+		else:
+			_stride_time += delta * 2.4
+			_left_leg.rotation_degrees.x = lerpf(_left_leg.rotation_degrees.x, 0.0, 12.0 * delta)
+			_right_leg.rotation_degrees.x = lerpf(_right_leg.rotation_degrees.x, 0.0, 12.0 * delta)
+			_left_arm.rotation_degrees.x = lerpf(_left_arm.rotation_degrees.x, 6.0, 10.0 * delta)
+			_torso_pivot.position.y = 0.72 + sin(_stride_time) * 0.018
+			_torso_pivot.rotation_degrees.x = lerpf(_torso_pivot.rotation_degrees.x, -3.0, 10.0 * delta)
 
-	_torso_pivot.rotation_degrees.y = lerpf(_torso_pivot.rotation_degrees.y, 0.0, 12.0 * delta)
-	_weapon_pivot.rotation_degrees = Vector3(
-		lerpf(-10.0, -24.0, speed_ratio),
-		lerpf(-25.0, -45.0, speed_ratio),
-		lerpf(12.0, 26.0, speed_ratio)
-	)
+		_torso_pivot.rotation_degrees.y = lerpf(_torso_pivot.rotation_degrees.y, 0.0, 12.0 * delta)
+		_weapon_pivot.rotation_degrees = Vector3(
+			lerpf(-10.0, -24.0, speed_ratio),
+			lerpf(-25.0, -45.0, speed_ratio),
+			lerpf(12.0, 26.0, speed_ratio)
+		)
 
 
 func _check_combat_inputs() -> void:
@@ -350,21 +403,25 @@ func _start_attack(attack_state: State, from_dash: bool = false) -> void:
 		State.ATTACK_1:
 			_state_timer = 0.23
 			_combo_window = 0.42
+			_play_anim("Attack1", 0.04, 1.55)
 			AudioManager.play_sfx("slash_1", 0.07)
 			SlashTrail.spawn_arc(get_parent(), global_position, _facing, 125.0, 2.5 if from_dash else 2.35, 1.12 if from_dash else 1.05, 32.0, 0.24, 0.72 if from_dash else 0.42, false)
 			velocity = _facing * (14.5 if from_dash else 9.5)
 		State.ATTACK_2:
 			_state_timer = 0.25
 			_combo_window = 0.44
+			_play_anim("Attack2", 0.04, 1.55)
 			AudioManager.play_sfx("slash_2", 0.07)
 			SlashTrail.spawn_arc(get_parent(), global_position, _facing, 155.0, 2.65, 1.25, -10.0, 0.26, 0.55, true)
 			velocity = _facing * 8.5
 		State.ATTACK_3:
 			_state_timer = 0.36
 			_combo_window = 0.0
+			_play_anim("Attack3", 0.04, 1.4)
 			AudioManager.play_sfx("slash_3", 0.06, 1.5)
 			SlashTrail.spawn_lunge_pierce(get_parent(), global_position, _facing, 4.8, 0.65)
 			SlashTrail.spawn_arc(get_parent(), global_position + _facing * 1.1, _facing, 90.0, 2.5, 1.1, 65.0, 0.28, 0.82, false)
+			SumiBuilder.spawn_slash_scar(get_parent(), global_position, _facing, 4.2)
 			velocity = _facing * 16.5
 			if GameManager.has_seal("crimson_edge"):
 				_fire_crimson_edge_wave()
@@ -386,25 +443,28 @@ func _process_attack(delta: float) -> void:
 		_buffered_attack = true
 
 	var t := 1.0 - clampf(_state_timer / 0.28, 0.0, 1.0)
-	match state:
-		State.ATTACK_1:
-			_torso_pivot.rotation_degrees = Vector3(-14.0, lerpf(32.0, -35.0, t), 0.0)
-			_weapon_pivot.rotation_degrees = Vector3(-12.0, lerpf(65.0, -85.0, t), 34.0)
-		State.ATTACK_2:
-			_torso_pivot.rotation_degrees = Vector3(-12.0, lerpf(-40.0, 42.0, t), 0.0)
-			_weapon_pivot.rotation_degrees = Vector3(-5.0, lerpf(-95.0, 95.0, t), -14.0)
-		State.ATTACK_3:
-			_torso_pivot.rotation_degrees = Vector3(-24.0, 0.0, 0.0)
-			_weapon_pivot.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-			_weapon_pivot.position.z = lerpf(-0.06, -0.52, sin(t * PI))
+	if _torso_pivot and _weapon_pivot:
+		match state:
+			State.ATTACK_1:
+				_torso_pivot.rotation_degrees = Vector3(-14.0, lerpf(32.0, -35.0, t), 0.0)
+				_weapon_pivot.rotation_degrees = Vector3(-12.0, lerpf(65.0, -85.0, t), 34.0)
+			State.ATTACK_2:
+				_torso_pivot.rotation_degrees = Vector3(-12.0, lerpf(-40.0, 42.0, t), 0.0)
+				_weapon_pivot.rotation_degrees = Vector3(-5.0, lerpf(-95.0, 95.0, t), -14.0)
+			State.ATTACK_3:
+				_torso_pivot.rotation_degrees = Vector3(-24.0, 0.0, 0.0)
+				_weapon_pivot.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+				_weapon_pivot.position.z = lerpf(-0.06, -0.52, sin(t * PI))
 
 	if not _attack_hit_applied and t >= 0.22:
 		_attack_hit_applied = true
 		_perform_melee_hitcheck()
 
 	if _state_timer <= 0.0:
-		_weapon_pivot.position = Vector3(0.31, 0.42, -0.06)
-		_torso_pivot.rotation_degrees = Vector3.ZERO
+		if _weapon_pivot:
+			_weapon_pivot.position = Vector3(0.31, 0.42, -0.06)
+		if _torso_pivot:
+			_torso_pivot.rotation_degrees = Vector3.ZERO
 		if _buffered_attack:
 			if state == State.ATTACK_1:
 				_start_attack(State.ATTACK_2)
@@ -473,8 +533,10 @@ func _enter_parry() -> void:
 	if aim.length_squared() > 0.01:
 		_facing = aim
 	_model_root.rotation.y = atan2(-_facing.x, -_facing.z)
-	_torso_pivot.rotation_degrees = Vector3(8.0, -24.0, 0.0)
-	_weapon_pivot.rotation_degrees = Vector3(12.0, 82.0, -45.0)
+	_play_anim("Parry", 0.03, 1.0)
+	if _torso_pivot and _weapon_pivot:
+		_torso_pivot.rotation_degrees = Vector3(8.0, -24.0, 0.0)
+		_weapon_pivot.rotation_degrees = Vector3(12.0, 82.0, -45.0)
 	velocity = Vector3.ZERO
 
 
@@ -503,17 +565,20 @@ func _process_parry(real_delta: float) -> void:
 
 	if _state_timer <= 0.0:
 		_parry_glint.visible = false
-		_torso_pivot.rotation_degrees = Vector3.ZERO
+		if _torso_pivot:
+			_torso_pivot.rotation_degrees = Vector3.ZERO
 		_parry_cooldown = PARRY_COOLDOWN
 		state = State.IDLE
 
 
 func _on_perfect_parry_triggered() -> void:
 	_parry_glint.visible = false
-	_torso_pivot.rotation_degrees = Vector3.ZERO
+	if _torso_pivot:
+		_torso_pivot.rotation_degrees = Vector3.ZERO
 	_parry_cooldown = 0.05
 	state = State.IDLE
 	_invuln_timer = 0.35
+	_fov_punch = 7.0
 
 	AudioManager.play_sfx("parry_clang", 0.03, 2.5)
 	GameManager.register_parry()
@@ -547,6 +612,7 @@ func _enter_dash() -> void:
 	_facing = _dash_dir
 	_model_root.rotation.y = atan2(-_facing.x, -_facing.z)
 	_parry_glint.visible = false
+	_play_anim("Dash", 0.04, 1.0)
 
 	AudioManager.play_sfx("dash_whoosh", 0.07)
 	SumiBuilder.spawn_ink_burst(get_parent(), global_position + Vector3(0.0, 0.6, 0.0), 12, true)
@@ -590,12 +656,14 @@ func _enter_ultimate() -> void:
 	ink = 0.0
 	GameManager.update_player_vitals(hp, max_hp, ink)
 	GameManager.set_iaijutsu_slowmo(true)
+	_play_anim("Ultimate", 0.05, 1.0)
 	AudioManager.play_sfx("taiko_boom", 0.02, 1.0)
 	GameManager.callout_requested.emit("CORTE DEL ENVAINE", SumiBuilder.CRIMSON)
 
 
 func _process_ultimate(real_delta: float) -> void:
 	_ultimate_real_timer -= real_delta
+	GameManager.iaijutsu_timer_changed.emit(clampf(_ultimate_real_timer / ULTIMATE_REAL_DURATION, 0.0, 1.0))
 	var invert_t := clampf((_ultimate_real_timer - (ULTIMATE_REAL_DURATION - 0.22)) / 0.22, 0.0, 1.0)
 	GameManager.iaijutsu_visual_changed.emit(1.0, invert_t)
 
@@ -607,8 +675,9 @@ func _process_ultimate(real_delta: float) -> void:
 		_clamp_inside_arena()
 		_orient_model_to_facing(real_delta, 20.0)
 
-	_torso_pivot.rotation_degrees = Vector3(-16.0, 0.0, 0.0)
-	_weapon_pivot.rotation_degrees = Vector3(15.0, -70.0, 65.0)
+	if _torso_pivot and _weapon_pivot:
+		_torso_pivot.rotation_degrees = Vector3(-16.0, 0.0, 0.0)
+		_weapon_pivot.rotation_degrees = Vector3(15.0, -70.0, 65.0)
 
 	var cursor_pos := _get_cursor_world_point()
 	for enemy_node in get_tree().get_nodes_in_group("enemies"):
@@ -648,13 +717,15 @@ func _execute_iaijutsu_finish() -> void:
 			enemy.mark_for_iaijutsu(false)
 		var dir := (enemy.global_position - global_position).normalized()
 		SlashTrail.spawn_lunge_pierce(get_parent(), enemy.global_position - dir * 2.0, dir, 4.2, 0.55)
+		SumiBuilder.spawn_slash_scar(get_parent(), enemy.global_position - dir * 1.5, dir, 3.6)
 		SumiBuilder.spawn_ink_burst(get_parent(), enemy.global_position + Vector3(0.0, 1.0, 0.0), 22, true)
 		SumiBuilder.spawn_ink_splatter(get_parent(), enemy.global_position, 1.6, true)
 		if enemy.has_method("take_damage"):
 			enemy.take_damage(125.0, dir * 12.0, true)
 
 	_marked_enemies.clear()
-	_torso_pivot.rotation_degrees = Vector3.ZERO
+	if _torso_pivot:
+		_torso_pivot.rotation_degrees = Vector3.ZERO
 	state = State.IDLE
 
 
@@ -758,6 +829,9 @@ func _update_camera(real_delta: float) -> void:
 		shake_offset = Vector3(randf_range(-shake, shake), randf_range(-shake * 0.6, shake * 0.6), randf_range(-shake, shake))
 		_trauma = maxf(_trauma - real_delta * 2.1, 0.0)
 
+	if _fov_punch > 0.001:
+		_fov_punch = move_toward(_fov_punch, 0.0, real_delta * 28.0)
+	_camera.fov = 44.0 - _fov_punch
 	_camera.position = _cam_base_offset + _cam_look_ahead + shake_offset
 	_camera.look_at(global_position + _cam_look_ahead * 0.65 + Vector3(0.0, 0.9, 0.0), Vector3.UP)
 
@@ -799,6 +873,16 @@ func _get_cursor_world_point() -> Vector3:
 
 
 func _get_cursor_aim_dir() -> Vector3:
+	if _using_gamepad:
+		var rx := Input.get_joy_axis(0, JOY_AXIS_RIGHT_X)
+		var ry := Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y)
+		var r_vec := Vector3(rx, 0.0, ry)
+		if r_vec.length() > 0.28:
+			return r_vec.normalized()
+		var move_v := _get_move_input_vector()
+		if move_v.length_squared() > 0.01:
+			return move_v
+		return _facing
 	var pt := _get_cursor_world_point()
 	var dir := pt - global_position
 	dir.y = 0.0

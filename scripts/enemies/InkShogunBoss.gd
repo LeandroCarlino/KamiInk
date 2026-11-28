@@ -1,15 +1,17 @@
 class_name InkShogunBoss
 extends EnemyBase
 
-enum BossState { STALK, COMBO_WINDUP, COMBO_SLASH, WAVE_CAST, BRUSH_CALLIGRAPHY, RECOVER }
+enum BossState { INTRO, STALK, COMBO_WINDUP, COMBO_SLASH, WAVE_CAST, BRUSH_CALLIGRAPHY, RECOVER }
 
 var phase: int = 1
-var _boss_state: BossState = BossState.STALK
-var _timer: float = 0.8
+var _boss_state: BossState = BossState.INTRO
+var _timer: float = 1.55
 var _combo_step: int = 0
 var _strike_dir: Vector3 = Vector3.FORWARD
 var _hit_done: bool = false
 var _katana_pivot: Node3D
+var _anim_player: AnimationPlayer
+var _current_anim: String = ""
 var _brush_lines: Array[Dictionary] = []
 var _stride_t: float = 0.0
 
@@ -23,66 +25,67 @@ func _ready() -> void:
 	super._ready()
 	GameManager.boss_bar_visible.emit(true)
 	GameManager.boss_hp_changed.emit(hp, max_hp, "EL SHOGUN DE TINTA", phase)
+	GameManager.letterbox_requested.emit(true)
+	GameManager.callout_requested.emit("EL SHOGUN DE TINTA", SumiBuilder.CRIMSON)
+	AudioManager.play_sfx("taiko_boom", 0.02, 2.0)
 
 
 func _build_visuals() -> void:
 	var armor_mat := SumiBuilder.create_sumi_material(SumiBuilder.INK_BLACK, SumiBuilder.INK_BLACK, 0.28, 0.10, false, 0.0, true, 0.03)
 	var crimson_mat := SumiBuilder.create_unlit_crimson_material(false, true)
 	var plate_mat := SumiBuilder.create_sumi_material(SumiBuilder.INK_CHARCOAL, SumiBuilder.INK_BLACK, 0.30, 0.12, false, 0.0, true, 0.025)
+	var blade_mat := SumiBuilder.create_unlit_crimson_material(false, true)
 
-	# Armored legs
+	var shogun_glb := load("res://assets/models/shogun.glb") as PackedScene
+	if shogun_glb:
+		var mesh_scene := shogun_glb.instantiate() as Node3D
+		_model_root.add_child(mesh_scene)
+		_anim_player = SumiBuilder.apply_sumi_to_glb_scene(mesh_scene, {
+			"Shogun_Armor": _body_mat,
+			"Shogun_Plate": plate_mat,
+			"Shogun_Crimson": crimson_mat,
+			"Shogun_Blade": blade_mat
+		})
+		if _anim_player:
+			for loop_name in ["Idle", "Walk", "Stunned"]:
+				if _anim_player.has_animation(loop_name):
+					_anim_player.get_animation(loop_name).loop_mode = Animation.LOOP_LINEAR
+		_play_anim("Idle", 0.0)
+		return
+
+	# Fallback procedural visual if GLB missing
 	var leg_mesh := MeshSculptor.build_swept_tube(
 		PackedVector3Array([Vector3(0, 0, 0), Vector3(0, -0.35, 0.03), Vector3(0, -0.68, 0)]),
 		PackedFloat32Array([0.18, 0.15, 0.12]), 8
 	)
 	_model_root.add_child(SumiBuilder.make_mesh(leg_mesh, armor_mat, Vector3(-0.24, 0.68, 0.0)))
 	_model_root.add_child(SumiBuilder.make_mesh(leg_mesh, armor_mat, Vector3(0.24, 0.68, 0.0)))
-
-	# Multi-tiered Oyoroi Shogun silhouette (pleated hakama + armored chest)
 	var shogun_prof := PackedVector2Array([
 		Vector2(0.56, 0.28), Vector2(0.46, 0.75), Vector2(0.38, 1.05),
 		Vector2(0.48, 1.48), Vector2(0.52, 1.78), Vector2(0.28, 1.94), Vector2(0.16, 2.02)
 	])
 	_model_root.add_child(SumiBuilder.make_mesh(MeshSculptor.build_lathe(shogun_prof, 18, 8, 0.05), _body_mat))
-	_model_root.add_child(SumiBuilder.make_mesh(MeshSculptor.build_lathe(PackedVector2Array([Vector2(0.42, 1.02), Vector2(0.44, 1.15)]), 14), crimson_mat))
-
-	# Curved Sode shoulder pauldrons
-	for s in [-1.0, 1.0]:
-		var sode_pts := PackedVector3Array([
-			Vector3(s * 0.42, 1.88, 0.0), Vector3(s * 0.68, 1.72, 0.0), Vector3(s * 0.76, 1.38, 0.0)
-		])
-		_model_root.add_child(SumiBuilder.make_mesh(MeshSculptor.build_swept_tube(sode_pts, PackedFloat32Array([0.16, 0.22, 0.18]), 6, 1.4), plate_mat))
-
-	# Flowing crimson war cape on back
-	var cape_pts := PackedVector3Array([Vector3(0.0, 1.85, 0.28), Vector3(0.0, 1.15, 0.48), Vector3(0.0, 0.35, 0.72)])
-	_model_root.add_child(SumiBuilder.make_mesh(MeshSculptor.build_swept_tube(cape_pts, PackedFloat32Array([0.36, 0.48, 0.56]), 6, 1.6), crimson_mat))
-
-	# Kabuto helmet + neck guard (shikoro) + sweeping crimson kuwagata crescent horns
-	_model_root.add_child(SumiBuilder.make_sphere(0.24, armor_mat, Vector3(0.0, 2.12, 0.0)))
-	var kabuto_prof := PackedVector2Array([
-		Vector2(0.46, 2.04), Vector2(0.36, 2.16), Vector2(0.27, 2.30), Vector2(0.14, 2.40), Vector2(0.02, 2.44)
-	])
-	_model_root.add_child(SumiBuilder.make_mesh(MeshSculptor.build_lathe(kabuto_prof, 18), armor_mat))
-	_model_root.add_child(SumiBuilder.make_box(Vector3(0.24, 0.05, 0.06), crimson_mat, Vector3(0.0, 2.10, -0.24)))
-
-	for s in [-1.0, 1.0]:
-		var crest_pts := PackedVector3Array([
-			Vector3(0.0, 2.30, -0.25), Vector3(s * 0.36, 2.48, -0.26), Vector3(s * 0.62, 2.86, -0.20)
-		])
-		_model_root.add_child(SumiBuilder.make_mesh(MeshSculptor.build_swept_tube(crest_pts, PackedFloat32Array([0.055, 0.045, 0.012]), 6), crimson_mat))
-
-	# Great curved Odachi
 	_katana_pivot = Node3D.new()
 	_katana_pivot.position = Vector3(0.58, 1.44, -0.15)
 	_model_root.add_child(_katana_pivot)
-	_katana_pivot.add_child(SumiBuilder.make_cylinder(0.04, 0.04, 0.45, 8, armor_mat, Vector3(0.0, 0.0, -0.18), Vector3(90.0, 0.0, 0.0)))
 	_katana_pivot.add_child(SumiBuilder.make_mesh(MeshSculptor.build_curved_blade(2.25, 0.11, 0.22), crimson_mat, Vector3(0.0, 0.0, -0.40)))
+
+
+func _play_anim(anim_name: String, blend: float = 0.10, speed: float = 1.0) -> void:
+	if not _anim_player or not _anim_player.has_animation(anim_name):
+		return
+	if _current_anim == anim_name and _anim_player.is_playing():
+		_anim_player.speed_scale = speed
+		return
+	_current_anim = anim_name
+	_anim_player.play(anim_name, blend, speed)
 
 
 func _on_damaged(_dmg: float) -> void:
 	if phase == 1 and hp <= max_hp * 0.5 and hp > 0.0:
 		phase = 2
 		move_speed = 6.6
+		GameManager.set_boss_phase2(true)
 		AudioManager.play_sfx("taiko_boom", 0.02, 2.0)
 		GameManager.callout_requested.emit("FASE II — PINCEL CORRUPTO", SumiBuilder.CRIMSON)
 		SumiBuilder.spawn_ink_burst(get_parent(), global_position + Vector3(0.0, 1.2, 0.0), 30, true)
@@ -92,10 +95,12 @@ func _on_damaged(_dmg: float) -> void:
 func _on_stunned() -> void:
 	_boss_state = BossState.RECOVER
 	_timer = 0.25
+	_play_anim("Stunned", 0.06, 1.0)
 
 
 func _die() -> void:
 	_clear_brush_warnings()
+	GameManager.letterbox_requested.emit(false)
 	GameManager.boss_bar_visible.emit(false)
 	super._die()
 
@@ -108,10 +113,20 @@ func _process_ai(delta: float) -> void:
 	var speed_mult := 1.28 if phase == 2 else 1.0
 
 	match _boss_state:
+		BossState.INTRO:
+			_timer -= delta
+			_play_anim("Idle", 0.1, 1.0)
+			if _timer <= 0.0:
+				GameManager.letterbox_requested.emit(false)
+				_boss_state = BossState.STALK
+				_timer = 0.7
+
 		BossState.STALK:
 			_timer -= delta
-			_stride_t += delta * 8.0
-			_model_root.position.y = absf(sin(_stride_t)) * 0.06
+			_play_anim("Walk", 0.1, speed_mult)
+			if not _anim_player:
+				_stride_t += delta * 8.0
+				_model_root.position.y = absf(sin(_stride_t)) * 0.06
 			velocity = dir * move_speed + _knockback_vel
 			move_and_slide()
 			global_position.y = 0.0
@@ -125,23 +140,28 @@ func _process_ai(delta: float) -> void:
 					_boss_state = BossState.WAVE_CAST
 					_timer = 0.50 / speed_mult
 					_strike_dir = dir
+					_play_anim("Cast", 0.08, speed_mult)
 					set_telegraph(true, true)
 
 		BossState.COMBO_WINDUP:
 			_timer -= delta
-			_katana_pivot.rotation_degrees = Vector3(15.0, 80.0 if _combo_step == 0 else -80.0, 20.0)
+			_play_anim("Windup", 0.06, speed_mult)
+			if _katana_pivot:
+				_katana_pivot.rotation_degrees = Vector3(15.0, 80.0 if _combo_step == 0 else -80.0, 20.0)
 			velocity = _knockback_vel
 			move_and_slide()
 			if _timer <= 0.0:
 				_boss_state = BossState.COMBO_SLASH
 				_timer = 0.22
 				_hit_done = false
+				_play_anim("Slash1" if _combo_step == 0 else "Slash2", 0.04, 1.4 * speed_mult)
 				AudioManager.play_sfx("slash_3", 0.05)
 				SlashTrail.spawn_arc(get_parent(), global_position, _strike_dir, 145.0, 3.2, 1.35, 18.0 if _combo_step == 0 else -18.0, 0.24, 0.85, _combo_step == 1)
 
 		BossState.COMBO_SLASH:
 			_timer -= delta
-			_katana_pivot.rotation_degrees = Vector3(0.0, -85.0 if _combo_step == 0 else 85.0, 0.0)
+			if _katana_pivot:
+				_katana_pivot.rotation_degrees = Vector3(0.0, -85.0 if _combo_step == 0 else 85.0, 0.0)
 			velocity = _strike_dir * 12.5 + _knockback_vel
 			move_and_slide()
 			global_position.y = 0.0
@@ -169,6 +189,7 @@ func _process_ai(delta: float) -> void:
 
 		BossState.BRUSH_CALLIGRAPHY:
 			_timer -= delta
+			_play_anim("Cast", 0.08, 1.2)
 			velocity = _knockback_vel
 			move_and_slide()
 			if _timer <= 0.0:
@@ -178,7 +199,9 @@ func _process_ai(delta: float) -> void:
 
 		BossState.RECOVER:
 			_timer -= delta
-			_katana_pivot.rotation_degrees = Vector3(-15.0, -30.0, 15.0)
+			_play_anim("Idle", 0.12, 1.0)
+			if _katana_pivot:
+				_katana_pivot.rotation_degrees = Vector3(-15.0, -30.0, 15.0)
 			velocity = _knockback_vel
 			move_and_slide()
 			if _timer <= 0.0:
@@ -227,6 +250,7 @@ func _detonate_brush_lines() -> void:
 		var angle: float = item["angle"]
 		var line_dir := Vector3(cos(angle), 0.0, -sin(angle)).normalized()
 		SlashTrail.spawn_lunge_pierce(get_parent(), pos - line_dir * 11.0, line_dir, 22.0, 0.45)
+		SumiBuilder.spawn_slash_scar(get_parent(), pos - line_dir * 10.0, line_dir, 20.0)
 
 		if is_instance_valid(_player_ref):
 			var rel := _player_ref.global_position - pos

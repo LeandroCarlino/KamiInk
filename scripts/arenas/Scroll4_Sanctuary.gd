@@ -42,6 +42,32 @@ func _build_arena_geometry() -> void:
 	sun.position = Vector3(0.0, 13.0, -56.0)
 	add_child(sun)
 
+	# Rising crimson ember sparks around the Sanctuary
+	var embers := CPUParticles3D.new()
+	embers.amount = 42 if GameManager.high_quality else 16
+	embers.lifetime = 4.2
+	embers.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	embers.emission_box_extents = Vector3(15.0, 0.5, 15.0)
+	embers.direction = Vector3(0.0, 1.0, 0.0)
+	embers.spread = 18.0
+	embers.gravity = Vector3(0.0, 0.45, 0.0)
+	embers.initial_velocity_min = 0.8
+	embers.initial_velocity_max = 1.9
+	embers.scale_amount_min = 0.08
+	embers.scale_amount_max = 0.16
+	var e_quad := QuadMesh.new()
+	e_quad.size = Vector2(1.0, 1.0)
+	var e_mat := StandardMaterial3D.new()
+	e_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	e_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	e_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	e_mat.albedo_texture = SumiTextures.get_ink_drop_texture()
+	e_mat.albedo_color = SumiBuilder.CRIMSON
+	e_quad.material = e_mat
+	embers.mesh = e_quad
+	embers.position = Vector3(0.0, 0.2, 0.0)
+	add_child(embers)
+
 	# Broken shrine pillars + lanterns around the Sanctuary
 	for i in range(8):
 		var ang := (float(i) / 8.0) * TAU + 0.35

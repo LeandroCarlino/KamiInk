@@ -17,6 +17,12 @@ var _stats_label: Label
 var _wave_label: Label
 var _combo_panel: PanelContainer
 var _combo_label: Label
+var _dash_label: Label
+var _iaijutsu_bar_bg: ColorRect
+var _iaijutsu_bar_fill: ColorRect
+var _top_bar: ColorRect
+var _bottom_bar: ColorRect
+var _wipe_rect: ColorRect
 
 var _haiku_panel: PanelContainer
 var _haiku_title: Label
@@ -60,6 +66,9 @@ func _ready() -> void:
 	GameManager.boss_bar_visible.connect(_on_boss_bar_visible)
 	GameManager.combo_changed.connect(_on_combo_changed)
 	GameManager.wave_updated.connect(_on_wave_updated)
+	GameManager.dash_cooldown_changed.connect(_on_dash_cooldown_changed)
+	GameManager.iaijutsu_timer_changed.connect(_on_iaijutsu_timer_changed)
+	GameManager.letterbox_requested.connect(_on_letterbox_requested)
 
 	set_gameplay_visible(false)
 	_refresh_vitals()
@@ -172,6 +181,33 @@ func _build_ui() -> void:
 	ink_sub.add_theme_color_override("font_color", SumiBuilder.INK_BLACK)
 	ink_sub.add_theme_font_size_override("font_size", 13)
 	bl_box.add_child(ink_sub)
+
+	_dash_label = Label.new()
+	_dash_label.position = Vector2(138, -56)
+	_dash_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_dash_label.offset_left = 138
+	_dash_label.offset_top = -54
+	_dash_label.offset_right = 278
+	_dash_label.offset_bottom = -28
+	_dash_label.text = "DASH LISTO"
+	_dash_label.add_theme_color_override("font_color", SumiBuilder.INK_BLACK)
+	_dash_label.add_theme_font_size_override("font_size", 13)
+	_gameplay_root.add_child(_dash_label)
+
+	# Iaijutsu active duration bar (top center)
+	_iaijutsu_bar_bg = ColorRect.new()
+	_iaijutsu_bar_bg.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_iaijutsu_bar_bg.offset_left = -160
+	_iaijutsu_bar_bg.offset_top = 28
+	_iaijutsu_bar_bg.offset_right = 160
+	_iaijutsu_bar_bg.offset_bottom = 38
+	_iaijutsu_bar_bg.color = SumiBuilder.INK_BLACK
+	_iaijutsu_bar_bg.visible = false
+	_gameplay_root.add_child(_iaijutsu_bar_bg)
+	_iaijutsu_bar_fill = ColorRect.new()
+	_iaijutsu_bar_fill.color = SumiBuilder.CRIMSON
+	_iaijutsu_bar_fill.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_iaijutsu_bar_bg.add_child(_iaijutsu_bar_fill)
 
 	# Top-right: Scroll title, timer & pause button
 	var tr_box := VBoxContainer.new()
@@ -315,6 +351,37 @@ func _build_ui() -> void:
 
 	_build_seal_overlay()
 	_build_pause_overlay()
+	_build_cinematic_layers()
+
+
+func _build_cinematic_layers() -> void:
+	_top_bar = ColorRect.new()
+	_top_bar.color = SumiBuilder.INK_BLACK
+	_top_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_top_bar.offset_bottom = 0.0
+	_top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_top_bar)
+
+	_bottom_bar = ColorRect.new()
+	_bottom_bar.color = SumiBuilder.INK_BLACK
+	_bottom_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_bottom_bar.offset_top = 0.0
+	_bottom_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_bottom_bar)
+
+	_wipe_rect = ColorRect.new()
+	_wipe_rect.color = Color(SumiBuilder.INK_BLACK.r, SumiBuilder.INK_BLACK.g, SumiBuilder.INK_BLACK.b, 0.0)
+	_wipe_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_wipe_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_wipe_rect)
+
+
+func play_scroll_transition() -> void:
+	if not _wipe_rect:
+		return
+	_wipe_rect.color.a = 0.92
+	var tw := create_tween()
+	tw.tween_property(_wipe_rect, "color:a", 0.0, 0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
 func _build_seal_overlay() -> void:
@@ -545,6 +612,13 @@ func show_seal_selection() -> void:
 		cv.add_child(pick_btn)
 
 	_seal_overlay.visible = true
+	if _seal_cards_box.get_child_count() > 0:
+		var first_btn := _seal_cards_box.get_child(0).find_child("*", true, false)
+		for node in _seal_cards_box.get_child(0).get_children():
+			for sub in node.get_children():
+				if sub is Button:
+					(sub as Button).call_deferred("grab_focus")
+					break
 
 
 func toggle_pause(from_title: bool = false) -> void:
@@ -557,6 +631,8 @@ func toggle_pause(from_title: bool = false) -> void:
 		_sync_settings_ui()
 		_menu_return_btn.visible = not from_title
 		_pause_overlay.visible = true
+		if _resume_btn:
+			_resume_btn.call_deferred("grab_focus")
 		if not from_title:
 			get_tree().paused = true
 
@@ -614,3 +690,31 @@ func _on_combo_changed(count: int, rank_title: String, rank_kanji: String) -> vo
 func _on_wave_updated(current_wave: int, total_waves: int, enemies_left: int) -> void:
 	if _wave_label:
 		_wave_label.text = "Oleada %d/%d  •  Yokai: %d" % [current_wave, total_waves, enemies_left]
+
+
+func _on_dash_cooldown_changed(ready_ratio: float) -> void:
+	if not _dash_label:
+		return
+	if ready_ratio >= 0.99:
+		_dash_label.text = "DASH LISTO"
+		_dash_label.add_theme_color_override("font_color", SumiBuilder.INK_BLACK)
+	else:
+		_dash_label.text = "DASH %d%%" % int(ready_ratio * 100.0)
+		_dash_label.add_theme_color_override("font_color", SumiBuilder.INK_CHARCOAL)
+
+
+func _on_iaijutsu_timer_changed(remaining_ratio: float) -> void:
+	if not _iaijutsu_bar_bg:
+		return
+	_iaijutsu_bar_bg.visible = remaining_ratio > 0.005
+	_iaijutsu_bar_fill.anchor_right = clampf(remaining_ratio, 0.0, 1.0)
+
+
+func _on_letterbox_requested(active: bool) -> void:
+	if not _top_bar or not _bottom_bar:
+		return
+	var target_h := 56.0 if active else 0.0
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(_top_bar, "offset_bottom", target_h, 0.22).set_trans(Tween.TRANS_QUAD)
+	tw.tween_property(_bottom_bar, "offset_top", -target_h, 0.22).set_trans(Tween.TRANS_QUAD)

@@ -2,16 +2,24 @@ extends Node
 
 const SAMPLE_RATE := 22050
 const HIRAJOSHI_FREQS: Array[float] = [293.66, 311.13, 392.00, 440.00, 466.16, 587.33, 622.25, 783.99]
+const SHAKUHACHI_FREQS: Array[float] = [293.66, 392.00, 440.00, 587.33, 622.25]
 
 var _sfx_streams: Dictionary = {}
 var _koto_notes: Array[AudioStreamWAV] = []
+var _shakuhachi_notes: Array[AudioStreamWAV] = []
 var _wind_stream: AudioStreamWAV
+var _taiko_loop_stream: AudioStreamWAV
 
 var _sfx_players: Array[AudioStreamPlayer] = []
 var _sfx_index: int = 0
 var _wind_player: AudioStreamPlayer
 var _koto_player: AudioStreamPlayer
+var _taiko_loop_player: AudioStreamPlayer
+var _flute_player: AudioStreamPlayer
 var _koto_timer: float = 1.6
+var _flute_timer: float = 3.2
+var _intensity: int = 0
+var _taiko_gain_linear: float = 0.0
 var _music_enabled: bool = false
 var _rng := RandomNumberGenerator.new()
 
@@ -23,15 +31,26 @@ func _ready() -> void:
 	_synthesize_all_audio()
 	_update_volumes()
 	GameManager.settings_changed.connect(_update_volumes)
+	GameManager.combat_intensity_changed.connect(_on_intensity_changed)
 
 
 func _process(delta: float) -> void:
 	if not _music_enabled:
 		return
+	var target_taiko := 0.0 if _intensity == 0 else (0.42 if _intensity == 1 else 0.78)
+	_taiko_gain_linear = move_toward(_taiko_gain_linear, target_taiko, delta * 0.45)
+	_update_taiko_layer_volume()
+
 	_koto_timer -= delta
 	if _koto_timer <= 0.0:
-		_koto_timer = _rng.randf_range(2.2, 4.8)
+		_koto_timer = _rng.randf_range(1.5, 3.2) if _intensity >= 1 else _rng.randf_range(2.4, 4.8)
 		_play_random_koto_note()
+
+	if _intensity >= 2:
+		_flute_timer -= delta
+		if _flute_timer <= 0.0:
+			_flute_timer = _rng.randf_range(3.2, 5.8)
+			_play_random_flute_note()
 
 
 func _setup_players() -> void:
@@ -49,6 +68,14 @@ func _setup_players() -> void:
 	_koto_player.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(_koto_player)
 
+	_taiko_loop_player = AudioStreamPlayer.new()
+	_taiko_loop_player.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_taiko_loop_player)
+
+	_flute_player = AudioStreamPlayer.new()
+	_flute_player.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_flute_player)
+
 
 func start_ambient_music() -> void:
 	if _music_enabled:
@@ -57,6 +84,9 @@ func start_ambient_music() -> void:
 	if _wind_stream and not _wind_player.playing:
 		_wind_player.stream = _wind_stream
 		_wind_player.play()
+	if _taiko_loop_stream and not _taiko_loop_player.playing:
+		_taiko_loop_player.stream = _taiko_loop_stream
+		_taiko_loop_player.play()
 	_koto_timer = 1.1
 
 
@@ -64,6 +94,21 @@ func stop_ambient_music() -> void:
 	_music_enabled = false
 	if _wind_player.playing:
 		_wind_player.stop()
+	if _taiko_loop_player.playing:
+		_taiko_loop_player.stop()
+
+
+func _on_intensity_changed(level: int) -> void:
+	_intensity = level
+
+
+func _update_taiko_layer_volume() -> void:
+	if not _taiko_loop_player:
+		return
+	if GameManager.muted or GameManager.music_volume <= 0.001 or _taiko_gain_linear <= 0.005:
+		_taiko_loop_player.volume_db = -80.0
+	else:
+		_taiko_loop_player.volume_db = linear_to_db(GameManager.music_volume * _taiko_gain_linear) - 7.0
 
 
 func _update_volumes() -> void:
@@ -79,6 +124,9 @@ func _update_volumes() -> void:
 		_wind_player.volume_db = mus_db - 12.0
 	if _koto_player:
 		_koto_player.volume_db = mus_db - 4.0
+	if _flute_player:
+		_flute_player.volume_db = mus_db - 6.0
+	_update_taiko_layer_volume()
 
 
 func play_sfx(sfx_name: String, pitch_jitter: float = 0.06, gain_db: float = 0.0) -> void:
@@ -103,6 +151,15 @@ func _play_random_koto_note() -> void:
 	_koto_player.play()
 
 
+func _play_random_flute_note() -> void:
+	if _shakuhachi_notes.is_empty() or GameManager.muted or GameManager.music_volume <= 0.001:
+		return
+	var idx: int = _rng.randi_range(0, _shakuhachi_notes.size() - 1)
+	_flute_player.stream = _shakuhachi_notes[idx]
+	_flute_player.pitch_scale = _rng.randf_range(0.99, 1.01)
+	_flute_player.play()
+
+
 func _synthesize_all_audio() -> void:
 	_sfx_streams["slash_1"] = _synth_slash(0.18, 950.0, 2600.0)
 	_sfx_streams["slash_2"] = _synth_slash(0.20, 780.0, 2200.0)
@@ -121,8 +178,11 @@ func _synthesize_all_audio() -> void:
 	_sfx_streams["scroll_clear"] = _synth_scroll_clear()
 
 	_wind_stream = _synth_wind_loop(4.0)
+	_taiko_loop_stream = _synth_taiko_groove_loop()
 	for freq in HIRAJOSHI_FREQS:
 		_koto_notes.append(_synth_koto_note(freq, 2.2))
+	for freq in SHAKUHACHI_FREQS:
+		_shakuhachi_notes.append(_synth_shakuhachi_note(freq, 2.1))
 
 
 func _make_wav(samples: PackedFloat32Array, loop: bool = false) -> AudioStreamWAV:
@@ -383,4 +443,45 @@ func _synth_koto_note(freq: float, duration: float) -> AudioStreamWAV:
 		if i > count - 1200:
 			fade_out = float(count - i) / 1200.0
 		buf[i] = sample * fade_out * 0.65
+	return _make_wav(buf)
+
+
+func _synth_taiko_groove_loop() -> AudioStreamWAV:
+	var duration := 2.0
+	var count := int(SAMPLE_RATE * duration)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+	var beats := [0.0, 0.375, 0.75, 1.0, 1.375, 1.625]
+	var amps := [0.85, 0.45, 0.62, 0.80, 0.48, 0.55]
+	for b_idx in range(beats.size()):
+		var start_s := int(beats[b_idx] * float(SAMPLE_RATE))
+		var hit_len := int(0.32 * float(SAMPLE_RATE))
+		var amp: float = amps[b_idx]
+		var phase := 0.0
+		for j in range(hit_len):
+			var pos := (start_s + j) % count
+			var t := float(j) / float(SAMPLE_RATE)
+			var freq := 52.0 + 72.0 * exp(-t * 18.0)
+			phase += TAU * freq / float(SAMPLE_RATE)
+			var skin := sin(phase) * exp(-t * 7.5) * amp
+			buf[pos] = clampf(buf[pos] + skin * 0.65, -1.0, 1.0)
+	return _make_wav(buf, true)
+
+
+func _synth_shakuhachi_note(freq: float, duration: float) -> AudioStreamWAV:
+	var count := int(SAMPLE_RATE * duration)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+	var phase := 0.0
+	var lp := 0.0
+	for i in range(count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var u := float(i) / float(count)
+		var env := sin(minf(u * 4.0, 1.0) * PI * 0.5) * pow(1.0 - u, 1.15)
+		var vibrato := sin(TAU * 4.8 * t) * 0.008 * minf(t * 2.0, 1.0)
+		phase += TAU * freq * (1.0 + vibrato) / float(SAMPLE_RATE)
+		var tone := sin(phase) * 0.55 + sin(phase * 2.0) * 0.14
+		var white := _rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * 0.14
+		buf[i] = clampf((tone + lp * 0.22) * env * 0.55, -1.0, 1.0)
 	return _make_wav(buf)

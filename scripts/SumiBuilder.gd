@@ -423,3 +423,53 @@ static func spawn_ink_splatter(parent: Node, world_pos: Vector3, radius: float =
 		if is_instance_valid(mi):
 			mi.queue_free()
 	)
+
+
+static func spawn_slash_scar(parent: Node, world_pos: Vector3, dir: Vector3, length: float = 3.2) -> void:
+	if not is_instance_valid(parent):
+		return
+	var mi := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.18, length)
+	mi.mesh = quad
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.albedo_color = Color(INK_BLACK.r, INK_BLACK.g, INK_BLACK.b, 0.85)
+	mi.material_override = mat
+	parent.add_child(mi)
+
+	var flat := Vector3(dir.x, 0.0, dir.z).normalized()
+	if flat.length_squared() < 0.001:
+		flat = Vector3.FORWARD
+	mi.global_position = Vector3(world_pos.x, 0.03, world_pos.z) + flat * (length * 0.4)
+	mi.rotation.y = atan2(-flat.x, -flat.z)
+	mi.rotation_degrees.x = -90.0
+
+	var tw := mi.create_tween()
+	tw.tween_interval(4.5)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 2.0)
+	tw.tween_callback(func():
+		if is_instance_valid(mi):
+			mi.queue_free()
+	)
+
+
+static func apply_sumi_to_glb_scene(root: Node, mat_map: Dictionary) -> AnimationPlayer:
+	var anim_player: AnimationPlayer = null
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var n := stack.pop_back() as Node
+		if n is AnimationPlayer:
+			anim_player = n as AnimationPlayer
+		elif n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.mesh:
+				for s_idx in range(mi.mesh.get_surface_count()):
+					var orig := mi.mesh.surface_get_material(s_idx)
+					if orig and mat_map.has(orig.resource_name):
+						mi.set_surface_override_material(s_idx, mat_map[orig.resource_name])
+		for child in n.get_children():
+			stack.append(child)
+	return anim_player

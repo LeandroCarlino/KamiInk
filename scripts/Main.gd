@@ -98,15 +98,24 @@ func _build_title_backdrop() -> void:
 	var cliff := SumiBuilder.make_mesh(MeshSculptor.build_jagged_cliff(8.0, 5.5, 2.4, 44), black_mat, Vector3(0.2, -1.2, 0.5))
 	_title_backdrop.add_child(cliff)
 
-	# Sculpted Kuro silhouette facing the crimson sun & mountains
-	var rig := Player.build_kuro_visual_rig(dark_mat, black_mat, crimson_mat)
-	var kuro: Node3D = rig["root"]
-	kuro.position = Vector3(0.45, 0.0, 0.25)
-	kuro.rotation_degrees.y = 16.0
-	_title_backdrop.add_child(kuro)
-	_title_scarf = rig["scarf"]
-	var wp: Node3D = rig["weapon_pivot"]
-	wp.rotation_degrees = Vector3(-16.0, -36.0, 14.0)
+	# Sculpted Blender Kuro silhouette facing the crimson sun & mountains
+	var kuro_scene: PackedScene = load("res://assets/models/kuro.glb") as PackedScene
+	if kuro_scene:
+		var kuro := kuro_scene.instantiate() as Node3D
+		kuro.position = Vector3(0.45, 0.0, 0.25)
+		kuro.rotation_degrees.y = 16.0
+		_title_backdrop.add_child(kuro)
+		var blade_mat := SumiBuilder.create_sumi_material(SumiBuilder.PAPER, SumiBuilder.INK_CHARCOAL, 0.35, 0.02, false, 0.45, true, 0.012)
+		var anim := SumiBuilder.apply_sumi_to_glb_scene(kuro, {
+			"Kuro_InkDark": dark_mat,
+			"Kuro_InkBlack": black_mat,
+			"Kuro_Crimson": crimson_mat,
+			"Kuro_Blade": blade_mat
+		})
+		if anim and anim.has_animation("Idle"):
+			var idle_anim := anim.get_animation("Idle")
+			idle_anim.loop_mode = Animation.LOOP_LINEAR
+			anim.play("Idle")
 
 	# 3-layer Sumi-e mountain horizon, drifting mist, glowing crimson sun & gnarled cherry tree
 	_title_backdrop.add_child(SumiBuilder.build_mountain_horizon())
@@ -161,6 +170,7 @@ func _build_menu_ui() -> void:
 	left_v.add_child(lore_lbl)
 
 	var play_btn := Button.new()
+	play_btn.name = "PlayButton"
 	play_btn.text = "DESENVAINAR (JUGAR)"
 	play_btn.custom_minimum_size = Vector2(280, 52)
 	_style_menu_button(play_btn, true)
@@ -259,7 +269,10 @@ func _show_title_menu() -> void:
 			GameManager.best_combo
 		]
 	else:
-		_best_stats_label.text = "Controles: WASD Mover | Clic Izq. Atacar | Clic Der. Parry | Espacio Dash | Q Envaine"
+		_best_stats_label.text = "WASD/Stick: Mover | Clic Izq/X: Atacar | Clic Der/B: Parry | Espacio/A: Dash | Q/Y: Envaine"
+	var play_btn := _title_panel.find_child("PlayButton", true, false) as Button
+	if play_btn:
+		play_btn.call_deferred("grab_focus")
 
 
 func _start_new_run() -> void:
@@ -273,6 +286,7 @@ func _start_new_run() -> void:
 
 
 func _load_scroll(index: int) -> void:
+	_hud.play_scroll_transition()
 	_clear_loaded_scroll()
 	GameManager.current_scroll_index = index
 	var info := GameManager.SCROLL_DATA[index]

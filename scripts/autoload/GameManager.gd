@@ -10,6 +10,10 @@ signal boss_hp_changed(current_hp: float, max_hp: float, boss_name: String, phas
 signal boss_bar_visible(visible: bool)
 signal combo_changed(count: int, rank_title: String, rank_kanji: String)
 signal wave_updated(current_wave: int, total_waves: int, enemies_left: int)
+signal dash_cooldown_changed(ready_ratio: float)
+signal iaijutsu_timer_changed(remaining_ratio: float)
+signal letterbox_requested(active: bool)
+signal combat_intensity_changed(level: int)
 
 const SAVE_PATH := "user://save.json"
 
@@ -105,6 +109,8 @@ var victories: int = 0
 # Time-scale management
 var _iaijutsu_active: bool = false
 var _hitstop_serial: int = 0
+var _combat_intensity: int = 0
+var _boss_phase2: bool = false
 
 
 func _ready() -> void:
@@ -134,13 +140,17 @@ func reset_run() -> void:
 	player_max_hp = 100.0
 	player_hp = player_max_hp
 	player_ink = 25.0
+	_boss_phase2 = false
 	reset_time_scale()
 	combo_changed.emit(0, "", "")
+	set_combat_intensity(1)
 	stats_updated.emit()
 
 
 func end_run() -> void:
 	is_in_run = false
+	_boss_phase2 = false
+	set_combat_intensity(0)
 	reset_time_scale()
 
 
@@ -190,6 +200,10 @@ func register_hit_combo() -> void:
 		max_combo = combo_count
 	var rank := get_style_rank()
 	combo_changed.emit(combo_count, rank["title"], rank["kanji"])
+	if combo_count >= 12 or _boss_phase2:
+		set_combat_intensity(2)
+	elif is_in_run:
+		set_combat_intensity(1)
 
 
 func reset_combo() -> void:
@@ -197,6 +211,21 @@ func reset_combo() -> void:
 		combo_count = 0
 		combo_timer = 0.0
 		combo_changed.emit(0, "", "")
+		if is_in_run and not _boss_phase2:
+			set_combat_intensity(1)
+
+
+func set_boss_phase2(active: bool) -> void:
+	_boss_phase2 = active
+	if active:
+		set_combat_intensity(2)
+
+
+func set_combat_intensity(level: int) -> void:
+	var clamped := clampi(level, 0, 2)
+	if clamped != _combat_intensity:
+		_combat_intensity = clamped
+		combat_intensity_changed.emit(_combat_intensity)
 
 
 func get_style_rank() -> Dictionary:
@@ -246,9 +275,12 @@ func set_iaijutsu_slowmo(active: bool) -> void:
 	if active:
 		Engine.time_scale = 0.15
 		iaijutsu_visual_changed.emit(1.0, 1.0)
+		letterbox_requested.emit(true)
 	else:
 		Engine.time_scale = 1.0
 		iaijutsu_visual_changed.emit(0.0, 0.0)
+		iaijutsu_timer_changed.emit(0.0)
+		letterbox_requested.emit(false)
 
 
 func reset_time_scale() -> void:
@@ -256,6 +288,8 @@ func reset_time_scale() -> void:
 	_hitstop_serial += 1
 	Engine.time_scale = 1.0
 	iaijutsu_visual_changed.emit(0.0, 0.0)
+	iaijutsu_timer_changed.emit(0.0)
+	letterbox_requested.emit(false)
 
 
 func save_data() -> void:

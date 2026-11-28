@@ -60,6 +60,17 @@ func _build_arena_geometry() -> void:
 	sun.position = Vector3(44.0, 12.0, -34.0)
 	add_child(sun)
 
+	# Flowing Sumi-e ink river beneath the bridge
+	var river := MeshInstance3D.new()
+	var river_plane := PlaneMesh.new()
+	river_plane.size = Vector2(96.0, 74.0)
+	river.mesh = river_plane
+	var river_mat := ShaderMaterial.new()
+	river_mat.shader = preload("res://shaders/ink_water.gdshader")
+	river.material_override = river_mat
+	river.position = Vector3(0.0, -2.8, 0.0)
+	add_child(river)
+
 
 func _configure_waves() -> void:
 	_waves = [
