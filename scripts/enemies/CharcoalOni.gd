@@ -7,12 +7,14 @@ var _ai_state: AIState = AIState.ADVANCE
 var _timer: float = 0.0
 var _club_pivot: Node3D
 var _stride_t: float = 0.0
+var _slam_danger_disc: MeshInstance3D
 
 
 func _ready() -> void:
 	max_hp = 145.0
 	move_speed = 2.85
 	body_radius = 0.78
+	orb_drop_chance = 1.0
 	super._ready()
 
 
@@ -66,11 +68,26 @@ func _build_visuals() -> void:
 	])
 	_club_pivot.add_child(SumiBuilder.make_mesh(MeshSculptor.build_lathe(club_prof, 10, 8, 0.14), black_mat, Vector3(0.0, 0.1, -0.25), Vector3(26.0, 0.0, 0.0)))
 
+	var disc := CylinderMesh.new()
+	disc.top_radius = 2.25
+	disc.bottom_radius = 2.25
+	disc.height = 0.02
+	disc.radial_segments = 24
+	var disc_mat := StandardMaterial3D.new()
+	disc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	disc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	disc_mat.albedo_color = Color(SumiBuilder.CRIMSON.r, SumiBuilder.CRIMSON.g, SumiBuilder.CRIMSON.b, 0.34)
+	_slam_danger_disc = SumiBuilder.make_mesh(disc, disc_mat, Vector3(0.0, 0.05, -1.4))
+	_slam_danger_disc.visible = false
+	_model_root.add_child(_slam_danger_disc)
+
 
 func _on_stunned() -> void:
 	_ai_state = AIState.RECOVER
 	_timer = 0.4
 	_club_pivot.rotation_degrees = Vector3.ZERO
+	if _slam_danger_disc:
+		_slam_danger_disc.visible = false
 
 
 func _process_ai(delta: float) -> void:
@@ -89,6 +106,7 @@ func _process_ai(delta: float) -> void:
 			else:
 				_ai_state = AIState.WINDUP
 				_timer = 0.78
+				_slam_danger_disc.visible = true
 				set_telegraph(true, true)
 			move_and_slide()
 			global_position.y = 0.0
@@ -96,9 +114,12 @@ func _process_ai(delta: float) -> void:
 		AIState.WINDUP:
 			_timer -= delta
 			_club_pivot.rotation_degrees.x = lerpf(_club_pivot.rotation_degrees.x, 55.0, 6.0 * delta)
+			var pulse := 0.85 + 0.20 * sin(Time.get_ticks_msec() * 0.025)
+			_slam_danger_disc.scale = Vector3(pulse, 1.0, pulse)
 			velocity = _knockback_vel
 			move_and_slide()
 			if _timer <= 0.0:
+				_slam_danger_disc.visible = false
 				_ai_state = AIState.SLAM
 				_timer = 0.16
 

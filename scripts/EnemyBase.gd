@@ -6,6 +6,8 @@ signal died(enemy: EnemyBase)
 @export var max_hp: float = 65.0
 @export var move_speed: float = 4.5
 @export var body_radius: float = 0.48
+@export var orb_drop_chance: float = 0.35
+@export var show_overhead_hp: bool = true
 
 var hp: float = 65.0
 var is_stunned: bool = false
@@ -20,6 +22,8 @@ var _body_mat: ShaderMaterial
 var _telegraph_glint: Node3D
 var _stun_halo: MeshInstance3D
 var _iaijutsu_mark: Node3D
+var _hp_bar_root: Node3D
+var _hp_fill_mesh: MeshInstance3D
 var _player_ref: Player
 
 
@@ -78,6 +82,33 @@ func _build_indicators() -> void:
 	_iaijutsu_mark.add_child(SumiBuilder.make_box(Vector3(1.05, 0.15, 0.15), crimson_mat, Vector3.ZERO, Vector3(0.0, 0.0, 45.0)))
 	_iaijutsu_mark.add_child(SumiBuilder.make_box(Vector3(1.05, 0.15, 0.15), crimson_mat, Vector3.ZERO, Vector3(0.0, 0.0, -45.0)))
 	add_child(_iaijutsu_mark)
+
+	if show_overhead_hp:
+		_hp_bar_root = Node3D.new()
+		_hp_bar_root.position = Vector3(0.0, 2.02 if body_radius < 0.65 else 2.55, 0.0)
+		_hp_bar_root.visible = false
+		add_child(_hp_bar_root)
+
+		var bg_q := QuadMesh.new()
+		bg_q.size = Vector2(1.08, 0.13)
+		var bg_m := StandardMaterial3D.new()
+		bg_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		bg_m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		bg_m.no_depth_test = true
+		bg_m.albedo_color = SumiBuilder.INK_BLACK
+		bg_q.material = bg_m
+		_hp_bar_root.add_child(SumiBuilder.make_mesh(bg_q, bg_m))
+
+		var fill_q := QuadMesh.new()
+		fill_q.size = Vector2(1.0, 0.085)
+		var fill_m := StandardMaterial3D.new()
+		fill_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fill_m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		fill_m.no_depth_test = true
+		fill_m.albedo_color = SumiBuilder.CRIMSON
+		fill_q.material = fill_m
+		_hp_fill_mesh = SumiBuilder.make_mesh(fill_q, fill_m, Vector3(0.0, 0.0, 0.01))
+		_hp_bar_root.add_child(_hp_fill_mesh)
 
 
 func _physics_process(delta: float) -> void:
@@ -139,6 +170,7 @@ func apply_stun(duration: float) -> void:
 	is_stunned = true
 	_stun_timer = duration
 	_stun_halo.visible = true
+	FloatingText.spawn(get_parent(), global_position + Vector3(0.0, 2.25, 0.0), "¡ATURDIDO!", SumiBuilder.CRIMSON, 1.05)
 	_on_stunned()
 
 
@@ -154,16 +186,27 @@ func mark_for_iaijutsu(marked: bool) -> void:
 func take_damage(amount: float, knockback: Vector3 = Vector3.ZERO, heavy: bool = false) -> void:
 	if is_dead:
 		return
-	var final_dmg := amount * (2.0 if is_stunned else 1.0)
+	var was_stunned := is_stunned
+	var final_dmg := amount * (2.0 if was_stunned else 1.0)
 	hp -= final_dmg
 	_knockback_vel = knockback * (0.45 if body_radius > 0.7 else 1.0)
 
+	GameManager.register_hit_combo()
 	_flash_timer = 0.12
-	_body_mat.set_shader_parameter("flash_color", SumiBuilder.PAPER if not is_stunned else SumiBuilder.CRIMSON)
+	_body_mat.set_shader_parameter("flash_color", SumiBuilder.PAPER if not was_stunned else SumiBuilder.CRIMSON)
 	_body_mat.set_shader_parameter("flash_amount", 0.92)
 
+	if _hp_bar_root and _hp_fill_mesh and hp > 0.0:
+		_hp_bar_root.visible = true
+		var ratio := clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
+		_hp_fill_mesh.scale.x = ratio
+
+	var dmg_txt := "%d%s" % [int(round(final_dmg)), "!" if (was_stunned or heavy) else ""]
+	var dmg_col := SumiBuilder.CRIMSON if (was_stunned or heavy) else SumiBuilder.PAPER
+	FloatingText.spawn(get_parent(), global_position + Vector3(0.0, 1.85, 0.0), dmg_txt, dmg_col, 1.18 if was_stunned else (1.05 if heavy else 0.90))
+
 	SumiBuilder.spawn_ink_burst(get_parent(), global_position + Vector3(0.0, 1.0, 0.0), 12 if heavy else 7, true)
-	SumiBuilder.spawn_ink_splatter(get_parent(), global_position, 0.9 if heavy else 0.55, is_stunned)
+	SumiBuilder.spawn_ink_splatter(get_parent(), global_position, 0.9 if heavy else 0.55, was_stunned)
 
 	_on_damaged(final_dmg)
 
@@ -181,6 +224,10 @@ func _die() -> void:
 	GameManager.register_kill()
 	SumiBuilder.spawn_ink_burst(get_parent(), global_position + Vector3(0.0, 0.9, 0.0), 22, true)
 	SumiBuilder.spawn_ink_splatter(get_parent(), global_position, 1.5, true)
+	if randf() <= orb_drop_chance and is_instance_valid(get_parent()):
+		var orb := SpiritOrb.new()
+		get_parent().add_child(orb)
+		orb.global_position = Vector3(global_position.x, 0.0, global_position.z)
 	died.emit(self)
 	queue_free()
 

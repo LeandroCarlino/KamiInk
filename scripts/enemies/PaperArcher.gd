@@ -8,6 +8,7 @@ var _timer: float = 0.8
 var _aim_dir: Vector3 = Vector3.FORWARD
 var _bow_pivot: Node3D
 var _bob_t: float = 0.0
+var _aim_line: MeshInstance3D
 
 
 func _ready() -> void:
@@ -53,10 +54,16 @@ func _build_visuals() -> void:
 	_bow_pivot.add_child(SumiBuilder.make_cylinder(0.008, 0.008, 1.72, 4, paper_robe, Vector3(0.0, 0.08, 0.22)))
 	_bow_pivot.add_child(SumiBuilder.make_cylinder(0.018, 0.018, 0.85, 6, crimson_mat, Vector3(0.0, 0.02, -0.18), Vector3(90.0, 0.0, 0.0)))
 
+	_aim_line = SumiBuilder.make_box(Vector3(0.045, 0.02, 14.0), crimson_mat, Vector3(0.0, 1.05, -7.4))
+	_aim_line.visible = false
+	_model_root.add_child(_aim_line)
+
 
 func _on_stunned() -> void:
 	_ai_state = AIState.RECOVER
 	_timer = 0.3
+	if _aim_line:
+		_aim_line.visible = false
 
 
 func _process_ai(delta: float) -> void:
@@ -83,6 +90,7 @@ func _process_ai(delta: float) -> void:
 			if _timer <= 0.0 and dist <= 16.5:
 				_ai_state = AIState.AIM
 				_timer = 0.62
+				_aim_line.visible = true
 				set_telegraph(true, true)
 
 		AIState.AIM:
@@ -92,6 +100,7 @@ func _process_ai(delta: float) -> void:
 			velocity = _knockback_vel
 			move_and_slide()
 			if _timer <= 0.0:
+				_aim_line.visible = false
 				set_telegraph(false, false)
 				_shoot_arrow()
 				_ai_state = AIState.RECOVER

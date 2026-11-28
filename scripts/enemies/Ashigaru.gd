@@ -11,6 +11,7 @@ var _spear_pivot: Node3D
 var _left_leg: Node3D
 var _right_leg: Node3D
 var _stride_t: float = 0.0
+var _thrust_guide: MeshInstance3D
 
 
 func _ready() -> void:
@@ -64,11 +65,17 @@ func _build_visuals() -> void:
 	_spear_pivot.add_child(SumiBuilder.make_mesh(MeshSculptor.build_lathe(tip_prof, 6), crimson_mat, Vector3(0.0, 0.0, -1.96), Vector3(-90.0, 0.0, 0.0)))
 	_spear_pivot.add_child(SumiBuilder.make_cylinder(0.08, 0.04, 0.16, 8, crimson_mat, Vector3(0.0, -0.06, -1.85)))
 
+	_thrust_guide = SumiBuilder.make_box(Vector3(0.28, 0.02, 3.6), crimson_mat, Vector3(0.0, 0.05, -2.0))
+	_thrust_guide.visible = false
+	_model_root.add_child(_thrust_guide)
+
 
 func _on_stunned() -> void:
 	_ai_state = AIState.RECOVER
 	_timer = 0.2
 	_spear_pivot.position.z = 0.0
+	if _thrust_guide:
+		_thrust_guide.visible = false
 
 
 func _process_ai(delta: float) -> void:
@@ -89,6 +96,7 @@ func _process_ai(delta: float) -> void:
 				_timer = 0.48
 				_lunge_dir = dir
 				_hit_done = false
+				_thrust_guide.visible = true
 				set_telegraph(true, true)
 			move_and_slide()
 			global_position.y = 0.0
@@ -99,6 +107,7 @@ func _process_ai(delta: float) -> void:
 			velocity = _knockback_vel
 			move_and_slide()
 			if _timer <= 0.0:
+				_thrust_guide.visible = false
 				_ai_state = AIState.LUNGE
 				_timer = 0.22
 

@@ -14,6 +14,7 @@ func _ready() -> void:
 	max_hp = 72.0
 	move_speed = 6.2
 	body_radius = 0.44
+	orb_drop_chance = 1.0
 	super._ready()
 	_orbit_sign = 1.0 if randf() > 0.5 else -1.0
 

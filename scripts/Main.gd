@@ -252,10 +252,11 @@ func _show_title_menu() -> void:
 	_hud.set_gameplay_visible(false)
 
 	if GameManager.victories > 0:
-		_best_stats_label.text = "Victorias: %d  •  Mejor tiempo: %s  •  Mejor racha Parries: %d" % [
+		_best_stats_label.text = "Victorias: %d  •  Mejor tiempo: %s  •  Parries: %d  •  Combo máx.: %d" % [
 			GameManager.victories,
 			GameManager.format_time(GameManager.best_time),
-			GameManager.best_parries
+			GameManager.best_parries,
+			GameManager.best_combo
 		]
 	else:
 		_best_stats_label.text = "Controles: WASD Mover | Clic Izq. Atacar | Clic Der. Parry | Espacio Dash | Q Envaine"
@@ -309,10 +310,11 @@ func _on_player_died() -> void:
 	_is_victory_state = false
 	_end_title.text = "TINTA CAÍDA"
 	_end_title.add_theme_color_override("font_color", SumiBuilder.CRIMSON)
-	_end_summary.text = "El pergamino te ha consumido en el Pergamino %s.\nYokai purificados: %d  •  Parries perfectos: %d" % [
+	_end_summary.text = "El pergamino te ha consumido en el Pergamino %s.\nYokai purificados: %d  •  Parries: %d  •  Combo máx.: %d" % [
 		GameManager.SCROLL_DATA[GameManager.current_scroll_index]["roman"],
 		GameManager.enemies_slain,
-		GameManager.perfect_parries
+		GameManager.perfect_parries,
+		GameManager.max_combo
 	]
 	_end_primary_btn.text = "REINTENTAR PERGAMINO"
 	_end_panel.visible = true
@@ -324,9 +326,10 @@ func _show_victory_screen() -> void:
 	_is_victory_state = true
 	_end_title.text = "¡SELLO RESTAURADO!"
 	_end_title.add_theme_color_override("font_color", SumiBuilder.INK_BLACK)
-	_end_summary.text = "El Shogun de Tinta ha sido borrado del lienzo.\nTiempo: %s  •  Parries perfectos: %d  •  Yokai: %d" % [
+	_end_summary.text = "El Shogun de Tinta ha sido borrado del lienzo.\nTiempo: %s  •  Parries: %d  •  Combo máx.: %d  •  Yokai: %d" % [
 		GameManager.format_time(GameManager.run_time),
 		GameManager.perfect_parries,
+		GameManager.max_combo,
 		GameManager.enemies_slain
 	]
 	_end_primary_btn.text = "NUEVA PARTIDA"

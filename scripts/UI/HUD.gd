@@ -14,6 +14,9 @@ var _ink_gauge: InkGauge
 var _seals_label: Label
 var _scroll_label: Label
 var _stats_label: Label
+var _wave_label: Label
+var _combo_panel: PanelContainer
+var _combo_label: Label
 
 var _haiku_panel: PanelContainer
 var _haiku_title: Label
@@ -55,6 +58,8 @@ func _ready() -> void:
 	GameManager.tutorial_hint_requested.connect(show_tutorial_hint)
 	GameManager.boss_hp_changed.connect(_on_boss_hp_changed)
 	GameManager.boss_bar_visible.connect(_on_boss_bar_visible)
+	GameManager.combo_changed.connect(_on_combo_changed)
+	GameManager.wave_updated.connect(_on_wave_updated)
 
 	set_gameplay_visible(false)
 	_refresh_vitals()
@@ -190,6 +195,12 @@ func _build_ui() -> void:
 	_stats_label.add_theme_font_size_override("font_size", 14)
 	tr_box.add_child(_stats_label)
 
+	_wave_label = Label.new()
+	_wave_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_wave_label.add_theme_color_override("font_color", SumiBuilder.CRIMSON)
+	_wave_label.add_theme_font_size_override("font_size", 15)
+	tr_box.add_child(_wave_label)
+
 	var pause_row := HBoxContainer.new()
 	pause_row.alignment = BoxContainer.ALIGNMENT_END
 	tr_box.add_child(pause_row)
@@ -200,6 +211,24 @@ func _build_ui() -> void:
 	pause_btn.add_theme_font_size_override("font_size", 13)
 	pause_btn.pressed.connect(func(): toggle_pause(false))
 	pause_row.add_child(pause_btn)
+
+	# Combo & Style Rank badge (right side)
+	_combo_panel = PanelContainer.new()
+	_combo_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_combo_panel.offset_left = -220
+	_combo_panel.offset_top = -36
+	_combo_panel.offset_right = -26
+	_combo_panel.offset_bottom = 36
+	_combo_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_combo_panel.add_theme_stylebox_override("panel", _make_ink_panel_style(Color(0.08, 0.08, 0.09, 0.90), SumiBuilder.CRIMSON, 2))
+	_combo_panel.visible = false
+	_gameplay_root.add_child(_combo_panel)
+	_combo_label = Label.new()
+	_combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_combo_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_combo_label.add_theme_color_override("font_color", SumiBuilder.PAPER)
+	_combo_label.add_theme_font_size_override("font_size", 22)
+	_combo_panel.add_child(_combo_label)
 
 	# Haiku Intro Banner (top center)
 	_haiku_panel = PanelContainer.new()
@@ -569,3 +598,19 @@ func _on_boss_bar_visible(vis: bool) -> void:
 func _on_boss_hp_changed(cur_hp: float, m_hp: float, b_name: String, phase: int) -> void:
 	_boss_name_label.text = "%s  —  FASE %s" % [b_name, "II" if phase == 2 else "I"]
 	_boss_fill.anchor_right = clampf(cur_hp / maxf(m_hp, 1.0), 0.0, 1.0)
+
+
+func _on_combo_changed(count: int, rank_title: String, rank_kanji: String) -> void:
+	if not _combo_panel:
+		return
+	if count <= 1:
+		_combo_panel.visible = false
+		return
+	_combo_panel.visible = true
+	_combo_label.text = "x%d  %s %s" % [count, rank_kanji, rank_title]
+	_combo_label.add_theme_color_override("font_color", SumiBuilder.CRIMSON if count >= 10 else SumiBuilder.PAPER)
+
+
+func _on_wave_updated(current_wave: int, total_waves: int, enemies_left: int) -> void:
+	if _wave_label:
+		_wave_label.text = "Oleada %d/%d  •  Yokai: %d" % [current_wave, total_waves, enemies_left]

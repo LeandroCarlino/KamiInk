@@ -174,6 +174,7 @@ func _spawn_current_wave() -> void:
 			enemy.died.connect(_on_enemy_died)
 			_alive_enemies += 1
 			SumiBuilder.spawn_ink_burst(self, pos + Vector3(0.0, 0.8, 0.0), 12, false)
+	GameManager.wave_updated.emit(_current_wave + 1, _waves.size(), _alive_enemies)
 
 
 func _on_wave_started(_wave_idx: int) -> void:
@@ -197,12 +198,14 @@ func _instantiate_enemy(enemy_type: String) -> EnemyBase:
 
 func _on_enemy_died(_enemy: EnemyBase) -> void:
 	_alive_enemies = maxi(_alive_enemies - 1, 0)
+	GameManager.wave_updated.emit(_current_wave + 1, _waves.size(), _alive_enemies)
 	if _alive_enemies == 0 and not _cleared:
 		_current_wave += 1
 		if _current_wave >= _waves.size():
 			_cleared = true
-			AudioManager.play_sfx("seal_pick", 0.03)
-			await get_tree().create_timer(1.1).timeout
+			AudioManager.play_sfx("scroll_clear", 0.02, 0.5)
+			GameManager.callout_requested.emit("¡PERGAMINO PURIFICADO!", SumiBuilder.INK_BLACK)
+			await get_tree().create_timer(1.2).timeout
 			if is_inside_tree():
 				scroll_cleared.emit()
 		else:

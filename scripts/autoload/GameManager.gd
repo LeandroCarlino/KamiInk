@@ -8,6 +8,8 @@ signal callout_requested(text: String, color: Color)
 signal tutorial_hint_requested(text: String, duration: float)
 signal boss_hp_changed(current_hp: float, max_hp: float, boss_name: String, phase: int)
 signal boss_bar_visible(visible: bool)
+signal combo_changed(count: int, rank_title: String, rank_kanji: String)
+signal wave_updated(current_wave: int, total_waves: int, enemies_left: int)
 
 const SAVE_PATH := "user://save.json"
 
@@ -80,6 +82,9 @@ var active_seals: Array[String] = []
 var run_time: float = 0.0
 var perfect_parries: int = 0
 var enemies_slain: int = 0
+var combo_count: int = 0
+var max_combo: int = 0
+var combo_timer: float = 0.0
 var player_hp: float = 100.0
 var player_max_hp: float = 100.0
 var player_ink: float = 0.0
@@ -94,6 +99,7 @@ var high_quality: bool = true
 
 var best_time: float = 0.0
 var best_parries: int = 0
+var best_combo: int = 0
 var victories: int = 0
 
 # Time-scale management
@@ -109,6 +115,10 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if is_in_run and not get_tree().paused:
 		run_time += delta
+		if combo_count > 0:
+			combo_timer -= delta
+			if combo_timer <= 0.0:
+				reset_combo()
 
 
 func reset_run() -> void:
@@ -118,10 +128,14 @@ func reset_run() -> void:
 	run_time = 0.0
 	perfect_parries = 0
 	enemies_slain = 0
+	combo_count = 0
+	max_combo = 0
+	combo_timer = 0.0
 	player_max_hp = 100.0
 	player_hp = player_max_hp
 	player_ink = 25.0
 	reset_time_scale()
+	combo_changed.emit(0, "", "")
 	stats_updated.emit()
 
 
@@ -165,7 +179,36 @@ func update_player_vitals(hp: float, max_hp: float, ink: float) -> void:
 
 func register_parry() -> void:
 	perfect_parries += 1
+	register_hit_combo()
 	stats_updated.emit()
+
+
+func register_hit_combo() -> void:
+	combo_count += 1
+	combo_timer = 3.6
+	if combo_count > max_combo:
+		max_combo = combo_count
+	var rank := get_style_rank()
+	combo_changed.emit(combo_count, rank["title"], rank["kanji"])
+
+
+func reset_combo() -> void:
+	if combo_count != 0:
+		combo_count = 0
+		combo_timer = 0.0
+		combo_changed.emit(0, "", "")
+
+
+func get_style_rank() -> Dictionary:
+	if combo_count >= 25:
+		return {"title": "KAMI", "kanji": "神"}
+	elif combo_count >= 16:
+		return {"title": "ONI", "kanji": "鬼"}
+	elif combo_count >= 10:
+		return {"title": "CORTE", "kanji": "斬"}
+	elif combo_count >= 5:
+		return {"title": "FILO", "kanji": "刃"}
+	return {"title": "RONIN", "kanji": "一"}
 
 
 func register_kill() -> void:
@@ -179,6 +222,8 @@ func record_victory() -> void:
 		best_time = run_time
 	if perfect_parries > best_parries:
 		best_parries = perfect_parries
+	if max_combo > best_combo:
+		best_combo = max_combo
 	save_data()
 
 
@@ -222,6 +267,7 @@ func save_data() -> void:
 		"high_quality": high_quality,
 		"best_time": best_time,
 		"best_parries": best_parries,
+		"best_combo": best_combo,
 		"victories": victories
 	}
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -249,6 +295,7 @@ func load_data() -> void:
 	high_quality = bool(d.get("high_quality", true))
 	best_time = float(d.get("best_time", 0.0))
 	best_parries = int(d.get("best_parries", 0))
+	best_combo = int(d.get("best_combo", 0))
 	victories = int(d.get("victories", 0))
 
 

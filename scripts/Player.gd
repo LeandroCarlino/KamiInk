@@ -318,7 +318,7 @@ func _check_combat_inputs() -> void:
 		_start_attack(State.ATTACK_1)
 
 
-func _start_attack(attack_state: State) -> void:
+func _start_attack(attack_state: State, from_dash: bool = false) -> void:
 	state = attack_state
 	_buffered_attack = false
 	_attack_hit_applied = false
@@ -327,6 +327,23 @@ func _start_attack(attack_state: State) -> void:
 	var aim := _get_cursor_aim_dir()
 	if aim.length_squared() > 0.01:
 		_facing = aim
+	# Soft-lock magnetism toward best enemy in aim cone
+	var best_dot := 0.45
+	var best_dir := _facing
+	for enemy_node in get_tree().get_nodes_in_group("enemies"):
+		var enemy := enemy_node as Node3D
+		if not is_instance_valid(enemy):
+			continue
+		var to_e := enemy.global_position - global_position
+		to_e.y = 0.0
+		var d := to_e.length()
+		if d > 0.25 and d <= 4.6:
+			var n_dir := to_e / d
+			var dt := _facing.dot(n_dir)
+			if dt > best_dot:
+				best_dot = dt
+				best_dir = n_dir
+	_facing = best_dir
 	_model_root.rotation.y = atan2(-_facing.x, -_facing.z)
 
 	match attack_state:
@@ -334,8 +351,8 @@ func _start_attack(attack_state: State) -> void:
 			_state_timer = 0.23
 			_combo_window = 0.42
 			AudioManager.play_sfx("slash_1", 0.07)
-			SlashTrail.spawn_arc(get_parent(), global_position, _facing, 125.0, 2.35, 1.05, 32.0, 0.24, 0.42, false)
-			velocity = _facing * 9.5
+			SlashTrail.spawn_arc(get_parent(), global_position, _facing, 125.0, 2.5 if from_dash else 2.35, 1.12 if from_dash else 1.05, 32.0, 0.24, 0.72 if from_dash else 0.42, false)
+			velocity = _facing * (14.5 if from_dash else 9.5)
 		State.ATTACK_2:
 			_state_timer = 0.25
 			_combo_window = 0.44
@@ -505,6 +522,7 @@ func _on_perfect_parry_triggered() -> void:
 	_gain_ink(30.0)
 	_flash_body(SumiBuilder.CRIMSON, 0.16)
 	SumiBuilder.spawn_ink_burst(get_parent(), global_position + _facing * 1.1 + Vector3(0.0, 1.1, 0.0), 20, true)
+	_spawn_parry_clash_flare()
 	GameManager.callout_requested.emit("¡PARRY PERFECTO!", SumiBuilder.CRIMSON)
 
 	if GameManager.has_seal("masters_reflection"):
@@ -552,6 +570,11 @@ func _process_dash(real_delta: float) -> void:
 	if _dash_trail_accum >= 0.055:
 		_dash_trail_accum = 0.0
 		SumiBuilder.spawn_ink_splatter(get_parent(), global_position, 0.65, false)
+
+	if _state_timer <= DASH_DURATION * 0.65 and Input.is_action_just_pressed("attack"):
+		_model_root.scale = Vector3.ONE
+		_start_attack(State.ATTACK_1, true)
+		return
 
 	if _state_timer <= 0.0:
 		_model_root.scale = Vector3.ONE
@@ -651,6 +674,7 @@ func receive_hit(amount: float, attacker_pos: Vector3, parryable: bool, source_n
 		return false
 
 	hp = maxf(hp - amount, 0.0)
+	GameManager.reset_combo()
 	GameManager.update_player_vitals(hp, max_hp, ink)
 	AudioManager.play_sfx("player_hurt", 0.05)
 	_flash_body(SumiBuilder.CRIMSON, 0.20)
@@ -678,6 +702,32 @@ func receive_hit(amount: float, attacker_pos: Vector3, parryable: bool, source_n
 func heal(amount: float) -> void:
 	hp = minf(hp + amount, max_hp)
 	GameManager.update_player_vitals(hp, max_hp, ink)
+
+
+func gain_spirit_ink(amount: float) -> void:
+	_gain_ink(amount)
+
+
+func _spawn_parry_clash_flare() -> void:
+	if not is_instance_valid(get_parent()):
+		return
+	var flare := Node3D.new()
+	var crimson_mat := SumiBuilder.create_unlit_crimson_material()
+	var paper_mat := SumiBuilder.create_sumi_material(SumiBuilder.PAPER, SumiBuilder.PAPER, 0.0, 0.0, false, 0.95)
+	flare.add_child(SumiBuilder.make_box(Vector3(1.8, 0.10, 0.10), crimson_mat, Vector3.ZERO, Vector3(0.0, 0.0, 35.0)))
+	flare.add_child(SumiBuilder.make_box(Vector3(1.8, 0.10, 0.10), crimson_mat, Vector3.ZERO, Vector3(0.0, 0.0, -35.0)))
+	flare.add_child(SumiBuilder.make_sphere(0.30, paper_mat))
+	get_parent().add_child(flare)
+	flare.global_position = global_position + _facing * 0.95 + Vector3(0.0, 1.12, 0.0)
+	flare.rotation.y = atan2(-_facing.x, -_facing.z)
+	var tw := flare.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(flare, "scale", Vector3(1.65, 1.65, 1.65), 0.16)
+	tw.tween_property(flare, "rotation_degrees:z", 90.0, 0.16)
+	tw.chain().tween_callback(func():
+		if is_instance_valid(flare):
+			flare.queue_free()
+	)
 
 
 func _gain_ink(amount: float) -> void:

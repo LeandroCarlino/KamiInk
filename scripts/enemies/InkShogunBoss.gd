@@ -18,6 +18,8 @@ func _ready() -> void:
 	max_hp = 650.0
 	move_speed = 5.2
 	body_radius = 0.72
+	show_overhead_hp = false
+	orb_drop_chance = 0.0
 	super._ready()
 	GameManager.boss_bar_visible.emit(true)
 	GameManager.boss_hp_changed.emit(hp, max_hp, "EL SHOGUN DE TINTA", phase)

@@ -117,6 +117,8 @@ func _synthesize_all_audio() -> void:
 	_sfx_streams["iaijutsu_burst"] = _synth_iaijutsu_burst()
 	_sfx_streams["bamboo_cut"] = _synth_bamboo_cut()
 	_sfx_streams["shockwave"] = _synth_shockwave()
+	_sfx_streams["orb_pickup"] = _synth_orb_pickup()
+	_sfx_streams["scroll_clear"] = _synth_scroll_clear()
 
 	_wind_stream = _synth_wind_loop(4.0)
 	for freq in HIRAJOSHI_FREQS:
@@ -309,6 +311,32 @@ func _synth_shockwave() -> AudioStreamWAV:
 		var rumble: float = sin(TAU * (75.0 - 35.0 * (t / duration)) * t) * exp(-t * 5.5)
 		var gravel: float = _rng.randf_range(-1.0, 1.0) * exp(-t * 11.0) * 0.35
 		buf[i] = clampf((rumble * 0.8 + gravel) * 0.85, -1.0, 1.0)
+	return _make_wav(buf)
+
+
+func _synth_orb_pickup() -> AudioStreamWAV:
+	var duration := 0.38
+	var count := int(SAMPLE_RATE * duration)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+	for i in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var f1 := sin(TAU * 783.99 * t) * exp(-t * 9.0) * 0.45
+		var f2 := sin(TAU * 1174.66 * maxf(t - 0.06, 0.0)) * (1.0 if t > 0.06 else 0.0) * exp(-maxf(t - 0.06, 0.0) * 8.0) * 0.45
+		buf[i] = clampf(f1 + f2, -1.0, 1.0) * 0.72
+	return _make_wav(buf)
+
+
+func _synth_scroll_clear() -> AudioStreamWAV:
+	var duration := 1.4
+	var count := int(SAMPLE_RATE * duration)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+	for i in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var bell := (sin(TAU * 440.0 * t) * 0.45 + sin(TAU * 659.25 * t) * 0.30 + sin(TAU * 880.0 * t) * 0.25) * exp(-t * 2.4)
+		var drum := sin(TAU * (56.0 + 75.0 * exp(-t * 14.0)) * t) * exp(-t * 3.8) * 0.55
+		buf[i] = tanh((bell + drum) * 1.15) * 0.78
 	return _make_wav(buf)
 
 
